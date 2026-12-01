@@ -337,7 +337,8 @@ app.post('/transcribe', async (req, res) => {
         'Content-Type': 'application/json',
         'x-goog-api-key': GEMINI_API_KEY
       },
-      body: JSON.stringify(geminiBody)
+      body: JSON.stringify(geminiBody),
+      signal: AbortSignal.timeout(60000)
     });
 
     const data = await upstream.json();
