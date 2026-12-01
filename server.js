@@ -36,6 +36,7 @@ const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
 const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const TELEGRAM_WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
 const PORT = process.env.PORT || 3000;
+let artifactSelfTest = { status: 'pending', checkedAt: null, formats: {} };
 
 if (!GEMINI_API_KEY) {
   console.error('FATAL: GEMINI_API_KEY environment variable is not set.');
@@ -142,6 +143,7 @@ app.get('/health', (req, res) => {
     ok: true,
     provider: 'gemini',
     model: GEMINI_MODEL,
+    artifactGeneration: artifactSelfTest,
     telegram: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET),
     webhookSecretLength: TELEGRAM_WEBHOOK_SECRET ? TELEGRAM_WEBHOOK_SECRET.length : 0,
     webhookSecretFingerprint: secretFingerprint
@@ -537,6 +539,32 @@ async function buildTaskArtifact(format, task, content) {
   return {filename,mimeType,base64:Buffer.from(buffer).toString('base64'),format};
 }
 
+
+async function runArtifactSelfTest() {
+  const sample = '# NanaAI Artifact Self-Test\\n\\nA generated sample document.\\n\\n| Student | Status |\\n|---|---|\\n| Sample Student | Present |';
+  const checks = [
+    ['docx', 'PK'], ['xlsx', 'PK'], ['pptx', 'PK'], ['pdf', '%PDF']
+  ];
+  const results = {};
+  for (const [format, signature] of checks) {
+    try {
+      const artifact = await buildTaskArtifact(format, 'NanaAI artifact self test', sample);
+      const bytes = Buffer.from(artifact.base64, 'base64');
+      const expected = Buffer.from(signature);
+      const passed = bytes.length > 100 && bytes.subarray(0, expected.length).equals(expected);
+      results[format] = { ok: passed, bytes: bytes.length, filename: artifact.filename };
+      if (!passed) throw new Error(format + ' output signature/size check failed');
+      console.log('[ARTIFACT_SELFTEST] PASS ' + format + ' (' + bytes.length + ' bytes)');
+    } catch (err) {
+      results[format] = { ok: false, error: String(err.message || err).slice(0, 240) };
+      console.error('[ARTIFACT_SELFTEST] FAIL ' + format, err);
+    }
+  }
+  const allPassed = Object.values(results).every(x => x.ok);
+  artifactSelfTest = { status: allPassed ? 'passed' : 'failed', checkedAt: new Date().toISOString(), formats: results };
+  console.log('[ARTIFACT_SELFTEST] ' + artifactSelfTest.status.toUpperCase());
+}
+
 // ---------- Multi-specialist task orchestration ----------
  // Text-only orchestration: plan, specialist perspectives, validation, synthesis.
  // This endpoint does not execute external actions or expose secrets.
@@ -570,4 +598,5 @@ app.use((req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Proxy listening on port ${PORT}, allowing origin ${ALLOWED_ORIGIN}, model ${GEMINI_MODEL}`);
+  runArtifactSelfTest().catch(err => { artifactSelfTest = { status: 'failed', checkedAt: new Date().toISOString(), formats: {}, error: String(err.message || err) }; console.error('[ARTIFACT_SELFTEST] fatal', err); });
 });
