@@ -23,6 +23,10 @@
 
 const express = require('express');
 const cors = require('cors');
+const { Document, Packer, Paragraph, HeadingLevel } = require('docx');
+const ExcelJS = require('exceljs');
+const PDFDocument = require('pdfkit');
+const PptxGenJS = require('pptxgenjs');
 
 const app = express();
 
@@ -452,7 +456,88 @@ if (TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET) {
 }
 
 
- // ---------- Multi-specialist task orchestration ----------
+ 
+// ---------- Native task-file generation ----------
+function cleanFileStem(value) {
+  return String(value || 'NanaAI-Deliverable').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64) || 'nanaai-deliverable';
+}
+function taskFileFormat(task) {
+  const t=String(task||'').toLowerCase();
+  if (/\b(excel|spreadsheet|workbook|\.xlsx)\b/.test(t)) return 'xlsx';
+  if (/\b(powerpoint|presentation|slides|\.pptx)\b/.test(t)) return 'pptx';
+  if (/\b(pdf|\.pdf)\b/.test(t)) return 'pdf';
+  if (/\b(word document|word file|\.docx|docx)\b/.test(t)) return 'docx';
+  return null;
+}
+function plainLines(text) {
+  return String(text||'').replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean);
+}
+function extractMarkdownTable(text) {
+  const lines=String(text||'').split(/\r?\n/).map(x=>x.trim()).filter(x=>x.startsWith('|')&&x.endsWith('|'));
+  if(!lines.length)return [];
+  const rows=lines.map(line=>line.slice(1,-1).split('|').map(v=>v.trim()));
+  return rows.filter(row=>!row.every(v=>/^:?-{3,}:?$/.test(v)));
+}
+async function buildTaskArtifact(format, task, content) {
+  const stem=cleanFileStem(task.slice(0,90));
+  let buffer, mimeType, filename;
+  if(format==='xlsx'){
+    const wb=new ExcelJS.Workbook(); wb.creator='NanaAI'; wb.created=new Date();
+    const ws=wb.addWorksheet('Task Output',{views:[{state:'frozen',ySplit:1}]});
+    const table=extractMarkdownTable(content);
+    if(table.length>1){
+      table.forEach(row=>ws.addRow(row));
+      const header=ws.getRow(1); header.font={bold:true,color:{argb:'FFFFFFFF'}}; header.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF17365D'}};
+      ws.autoFilter={from:{row:1,column:1},to:{row:1,column:Math.max(...table.map(r=>r.length))}};
+      ws.columns=Array.from({length:Math.max(...table.map(r=>r.length))},(_,i)=>({width:Math.min(34,Math.max(14,...table.map(r=>String(r[i]||'').length+2)))}));
+    }else{
+      ws.columns=[{header:'Section / Content',key:'content',width:110}];
+      plainLines(content).forEach(line=>ws.addRow({content:line.replace(/^#{1,6}\s*/,'').replace(/^[-*]\s*/,'')}));
+      ws.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}}; ws.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF17365D'}};
+      ws.eachRow((row,i)=>{if(i>1)row.alignment={wrapText:true,vertical:'top'};});
+    }
+    buffer=await wb.xlsx.writeBuffer(); mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'; filename=stem+'.xlsx';
+  } else if(format==='docx'){
+    const children=[];
+    for(const line of plainLines(content)){
+      const heading=line.match(/^(#{1,3})\s+(.+)/);
+      if(heading) children.push(new Paragraph({text:heading[2],heading:heading[1].length===1?HeadingLevel.HEADING_1:heading[1].length===2?HeadingLevel.HEADING_2:HeadingLevel.HEADING_3,spacing:{before:220,after:100}}));
+      else children.push(new Paragraph({text:line.replace(/^[-*]\s+/,'• '),spacing:{after:100}}));
+    }
+    const doc=new Document({sections:[{properties:{},children}]});
+    buffer=await Packer.toBuffer(doc); mimeType='application/vnd.openxmlformats-officedocument.wordprocessingml.document'; filename=stem+'.docx';
+  } else if(format==='pdf'){
+    buffer=await new Promise((resolve,reject)=>{
+      const doc=new PDFDocument({size:'A4',margins:{top:56,bottom:56,left:56,right:56}});
+      const chunks=[]; doc.on('data',c=>chunks.push(c)); doc.on('end',()=>resolve(Buffer.concat(chunks))); doc.on('error',reject);
+      doc.font('Helvetica-Bold').fontSize(18).text(String(task).slice(0,150),{paragraphGap:10});
+      doc.moveDown().font('Helvetica').fontSize(10).fillColor('#222222');
+      plainLines(content).forEach(line=>{const h=line.match(/^#{1,3}\s+(.+)/);if(h)doc.moveDown(.5).font('Helvetica-Bold').fontSize(13).text(h[1]);else doc.font('Helvetica').fontSize(10).text(line.replace(/^[-*]\s+/,'• '),{paragraphGap:5});});
+      doc.end();
+    }); mimeType='application/pdf'; filename=stem+'.pdf';
+  } else if(format==='pptx'){
+    const pptx=new PptxGenJS(); pptx.layout='LAYOUT_WIDE'; pptx.author='NanaAI'; pptx.subject=String(task).slice(0,200);
+    const lines=plainLines(content); const groups=[]; let current={title:'Overview',body:[]};
+    for(const line of lines){
+      const h=line.match(/^#{1,3}\s+(.+)/);
+      if(h&&current.body.length){groups.push(current);current={title:h[1],body:[]};}
+      else if(h)current.title=h[1];
+      else current.body.push(line.replace(/^[-*]\s+/,'• '));
+    }
+    if(current.body.length||!groups.length)groups.push(current);
+    groups.forEach((g,i)=>{
+      const slide=pptx.addSlide(); slide.background={color:'F5F7FA'};
+      slide.addText(g.title||('Section '+(i+1)),{x:.55,y:.35,w:12.1,h:.65,fontFace:'Aptos Display',fontSize:26,bold:true,color:'17365D',margin:0});
+      const body=g.body.join('\n').slice(0,1800);
+      slide.addText(body||' ',{x:.7,y:1.25,w:11.9,h:5.45,fontFace:'Aptos',fontSize:16,color:'263238',fit:'shrink',valign:'top',margin:.08,paraSpaceAfterPt:9});
+      slide.addText('NanaAI',{x:11.65,y:7.1,w:1.0,h:.2,fontSize:8,color:'78909C',align:'right'});
+    });
+    buffer=await pptx.write({outputType:'nodebuffer'}); mimeType='application/vnd.openxmlformats-officedocument.presentationml.presentation'; filename=stem+'.pptx';
+  } else throw new Error('Unsupported file format');
+  return {filename,mimeType,base64:Buffer.from(buffer).toString('base64'),format};
+}
+
+// ---------- Multi-specialist task orchestration ----------
  // Text-only orchestration: plan, specialist perspectives, validation, synthesis.
  // This endpoint does not execute external actions or expose secrets.
  app.post('/v1/agent/task', async (req, res) => {
@@ -471,7 +556,10 @@ if (TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET) {
      const validation = await call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nSPECIALIST REPORTS:\n'+reports.map((v,i)=>roles[i]+':\n'+v).join('\n\n')+'\nCheck contradictions, unsupported claims, missing requirements, risks, and deliverable completeness. Suggest corrections.',1000);
      const final = await call('Produce a polished deliverable as far as possible.\nTASK:\n'+task+'\nPLAN:\n'+plan+'\nSPECIALIST REPORTS:\n'+reports.map((v,i)=>roles[i]+':\n'+v).join('\n\n')+'\nVALIDATION:\n'+validation+'\nNever claim external actions, browsing, verification, or file creation that was not actually performed. Clearly mark anything needing execution.',2200);
      console.log('[AGENT_TASK] complete '+runId);
-     return res.json({ok:true,runId,plan,specialists:roles.map((role,i)=>({role,report:reports[i]})),validation,final});
+     const format=taskFileFormat(task);
+     const artifact=format?await buildTaskArtifact(format,task,final):null;
+     console.log('[AGENT_TASK] complete '+runId+' artifact='+(artifact?artifact.format:'none'));
+     return res.json({ok:true,runId,plan,specialists:roles.map((role,i)=>({role,report:reports[i]})),validation,final,artifact});
    } catch(err) { console.error('[AGENT_TASK] failed '+runId,err); return res.status(502).json({error:{message:'Multi-specialist workflow failed. Retry the task.'}}); }
  });
  
