@@ -1,0 +1,26 @@
+name: NanaAI uptime check
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nanaai-keepalive
+  cancel-in-progress: true
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check NanaAI health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error --max-time 25 https://nana-ai-proxy.onrender.com/health)"
+          echo "$response"
+          node -e 'const d=JSON.parse(process.argv[1]); if(!d.ok) process.exit(1); console.log("NanaAI health check passed; model:", d.model, "artifact generation:", d.artifactGeneration?.status);' "$response"
