@@ -451,6 +451,29 @@ if (TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET) {
   console.warn('TELEGRAM_BOT_TOKEN or TELEGRAM_WEBHOOK_SECRET not set — Telegram bot is disabled, web chat proxy still works.');
 }
 
+
+ // ---------- Multi-specialist task orchestration ----------
+ // Text-only orchestration: plan, specialist perspectives, validation, synthesis.
+ // This endpoint does not execute external actions or expose secrets.
+ app.post('/v1/agent/task', async (req, res) => {
+   const task = String(req.body?.task || '').trim();
+   const context = String(req.body?.context || '').slice(0, 12000);
+   if (!task) return res.status(400).json({ error: { message: 'A task is required.' } });
+   if (task.length > 12000) return res.status(413).json({ error: { message: 'Task is too long (maximum 12,000 characters).' } });
+   const runId = require('crypto').randomUUID();
+   const call = (prompt, maxTokens=1200) => askGemini('You are a specialist in a multi-agent task workflow. Distinguish assumptions from facts, and never claim external actions or file creation unless actually completed. TASK CONTEXT:\n'+context, [{role:'user',content:prompt}], maxTokens);
+   try {
+     console.log('[AGENT_TASK] start '+runId);
+     const plan = await call('TASK:\n'+task+'\nCreate a concise plan, identify specialist roles, risks, deliverables, and verification criteria.');
+     const roles = ['Research and Evidence Specialist','Execution and Technical Specialist','Risk and Quality Specialist'];
+     const reports = await Promise.all(roles.map(role=>call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nROLE: '+role+'\nProvide an independent contribution, ground claims or mark assumptions, and identify gaps.',900)));
+     const validation = await call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nSPECIALIST REPORTS:\n'+reports.map((v,i)=>roles[i]+':\n'+v).join('\n\n')+'\nCheck contradictions, unsupported claims, missing requirements, risks, and deliverable completeness. Suggest corrections.',1000);
+     const final = await call('Produce a polished deliverable as far as possible.\nTASK:\n'+task+'\nPLAN:\n'+plan+'\nSPECIALIST REPORTS:\n'+reports.map((v,i)=>roles[i]+':\n'+v).join('\n\n')+'\nVALIDATION:\n'+validation+'\nNever claim external actions, browsing, verification, or file creation that was not actually performed. Clearly mark anything needing execution.',2200);
+     console.log('[AGENT_TASK] complete '+runId);
+     return res.json({ok:true,runId,plan,specialists:roles.map((role,i)=>({role,report:reports[i]})),validation,final});
+   } catch(err) { console.error('[AGENT_TASK] failed '+runId,err); return res.status(502).json({error:{message:'Multi-specialist workflow failed. Retry the task.'}}); }
+ });
+ 
 app.use((req, res) => {
   console.log(`[404 UNMATCHED] ${req.method} ${req.originalUrl}`);
   res.status(404).send('Not Found');
