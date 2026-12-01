@@ -622,6 +622,36 @@ app.get('/v1/integrations/status', async (req, res) => {
   res.json({ ok: true, integrations: Object.fromEntries(entries), pharmiqAuthentication: 'subscriber_sign_in_required' });
 });
 
+app.post('/v1/integrations/datamind/chat', rateLimit({ max: 10 }), async (req, res) => {
+  const body = req.body || {};
+  const message = String(body.message || '').trim();
+  if (!message) return res.status(400).json({ error: { message: 'A message is required for DataMind.' } });
+  if (message.length > 8000) return res.status(413).json({ error: { message: 'Message is too long (maximum 8,000 characters).' } });
+  const data = Array.isArray(body.data) ? body.data.slice(0, 5000) : [];
+  try {
+    const upstream = await fetch(DATAMIND_BASE_URL + '/api/v1/audit/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({
+        message,
+        tool: typeof body.tool === 'string' ? body.tool.slice(0, 80) : null,
+        data,
+        context: String(body.context || '').slice(0, 8000),
+        industry: String(body.industry || 'general').slice(0, 80),
+        history: Array.isArray(body.history) ? body.history.slice(-10) : []
+      }),
+      signal: AbortSignal.timeout(90000)
+    });
+    const result = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) return res.status(upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502)
+      .json({ error: { message: result.detail || 'DataMind chat service could not complete the request.' } });
+    res.json({ ok: true, integration: 'datamind', result });
+  } catch (error) {
+    console.error('[DATAMIND_CHAT] request failed:', error.message);
+    res.status(502).json({ error: { message: 'DataMind is temporarily unavailable. Please retry shortly.' } });
+  }
+});
+
 app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req, res) => {
   const body = req.body || {};
   const rows = body.inline_data;
