@@ -187,7 +187,7 @@ app.get('/health', (req, res) => {
 // ---------- NanaAI single-owner authentication ----------
 const crypto = require('crypto');
 const OWNER_PASSWORD = String(process.env.NANAAI_OWNER_PASSWORD || '');
-const SESSION_SECRET = crypto.randomBytes(48).toString('hex');
+const SESSION_SECRET = String(process.env.NANAAI_SESSION_SECRET || crypto.randomBytes(48).toString('hex'));
 const OWNER_SESSION_TTL = 12 * 60 * 60;
 function b64url(value) { return Buffer.from(value).toString('base64url'); }
 function signOwnerToken(payload) {
