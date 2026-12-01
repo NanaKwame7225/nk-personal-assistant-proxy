@@ -1,6 +1,10 @@
 name: NanaAI dependency security audit
 
 on:
+  push:
+    paths:
+      - 'package.json'
+      - '.github/workflows/dependency-audit.yml'
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
