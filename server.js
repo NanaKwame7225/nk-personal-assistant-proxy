@@ -166,8 +166,8 @@ app.use(cors({
     if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
     return callback(null, false);
   },
-  methods: ['POST', 'OPTIONS'],
-  allowedHeaders: ['Content-Type']
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
 }));
 
 app.use(express.json({ limit: '25mb' })); // raised for voice-note audio uploads
@@ -182,6 +182,54 @@ app.get('/health', (req, res) => {
     telegram: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET)
   });
 });
+
+
+// ---------- NanaAI single-owner authentication ----------
+const crypto = require('crypto');
+const OWNER_PASSWORD = String(process.env.NANAAI_OWNER_PASSWORD || '');
+const SESSION_SECRET = crypto.randomBytes(48).toString('hex');
+const OWNER_SESSION_TTL = 12 * 60 * 60;
+function b64url(value) { return Buffer.from(value).toString('base64url'); }
+function signOwnerToken(payload) {
+  const body = b64url(JSON.stringify(payload));
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  return body + '.' + sig;
+}
+function verifyOwnerToken(token) {
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length !== 2) return false;
+    const expected = crypto.createHmac('sha256', SESSION_SECRET).update(parts[0]).digest();
+    const actual = Buffer.from(parts[1], 'base64url');
+    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return false;
+    const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    return payload.sub === 'owner' && Number(payload.exp) > Math.floor(Date.now() / 1000);
+  } catch (_) { return false; }
+}
+function ownerAuth(req, res, next) {
+  if (!OWNER_PASSWORD) return res.status(503).json({ error: { message: 'NanaAI owner login is not configured. Set NANAAI_OWNER_PASSWORD in the service environment.' } });
+  const header = String(req.headers.authorization || '');
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  if (!verifyOwnerToken(token)) return res.status(401).json({ error: { message: 'Owner session expired. Please sign in again.' } });
+  next();
+}
+app.post('/auth/login', rateLimit({ windowMs: 15 * 60 * 1000, max: 8 }), (req, res) => {
+  if (!OWNER_PASSWORD) return res.status(503).json({ error: { message: 'Owner login is not configured.' } });
+  const supplied = Buffer.from(String(req.body && req.body.password || ''));
+  const expected = Buffer.from(OWNER_PASSWORD);
+  const valid = supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
+  if (!valid) return res.status(401).json({ error: { message: 'Incorrect owner password.' } });
+  const now = Math.floor(Date.now() / 1000);
+  const token = signOwnerToken({ sub: 'owner', iat: now, exp: now + OWNER_SESSION_TTL });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, token, expiresIn: OWNER_SESSION_TTL });
+});
+app.get('/auth/me', ownerAuth, (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, owner: true });
+});
+// Protect every AI, transcription, task and integration endpoint. Health and login remain public.
+app.use(['/v1/messages', '/transcribe', '/v1/agent', '/v1/integrations'], ownerAuth);
 
 // ---------- Shared Gemini calling logic ----------
 
