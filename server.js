@@ -147,10 +147,26 @@ app.get('/health', (req, res) => {
 // ---------- Shared Gemini calling logic ----------
 
 function toGeminiContents(messages) {
-  return (messages || []).map(m => ({
-    role: m.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: typeof m.content === 'string' ? m.content : JSON.stringify(m.content) }]
-  }));
+  return (messages || []).map(m => {
+    const content = m.content;
+    let parts;
+    if (typeof content === 'string') {
+      parts = [{ text: content }];
+    } else if (Array.isArray(content)) {
+      parts = content.map(block => {
+        if (block && block.type === 'text') return { text: String(block.text || '') };
+        const source = block && block.source;
+        if (source && source.type === 'base64' && source.data) {
+          return { inline_data: { mime_type: source.media_type || 'application/octet-stream', data: source.data } };
+        }
+        return { text: JSON.stringify(block) };
+      });
+      if (!parts.length) parts = [{ text: '' }];
+    } else {
+      parts = [{ text: content == null ? '' : JSON.stringify(content) }];
+    }
+    return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+  });
 }
 
 // Non-streaming Gemini call. Used by both the Telegram bot and as a fallback.
@@ -165,7 +181,7 @@ async function askGemini(system, messages, maxTokens) {
     }
   };
   if (system) {
-    geminiBody.system_instruction = { parts: [{ text: system }] };
+    geminiBody.systemInstruction = { parts: [{ text: system }] };
   }
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
@@ -207,7 +223,7 @@ app.post('/v1/messages', async (req, res) => {
       }
     };
     if (system) {
-      geminiBody.system_instruction = { parts: [{ text: system }] };
+      geminiBody.systemInstruction = { parts: [{ text: system }] };
     }
 
     if (stream) {
