@@ -17,7 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - name: Resolve dependency tree and create lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit
       - name: Run production dependency audit
