@@ -267,7 +267,7 @@ app.post('/v1/messages', async (req, res) => {
           const { done, value } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\\n');
+          const lines = buffer.split('\n');
           buffer = lines.pop();
           for (const line of lines) {
             if (!line.startsWith('data: ')) continue;
@@ -281,7 +281,7 @@ app.post('/v1/messages', async (req, res) => {
               if (text) {
                 chunkCount++;
                 const outEvent = { type: 'content_block_delta', delta: { text } };
-                res.write(`data: ${JSON.stringify(outEvent)}\\n\\n`);
+                res.write(`data: ${JSON.stringify(outEvent)}\n\n`);
               }
             } catch (e) { /* ignore partial/non-JSON lines */ }
           }
@@ -289,15 +289,15 @@ app.post('/v1/messages', async (req, res) => {
       } catch (streamError) {
         if (timeoutSignal.aborted) {
           console.error('Gemini stream timed out after 60 seconds.');
-          if (!res.destroyed) res.write(`data: ${JSON.stringify({ type: 'error', error: { message: 'The AI response timed out. Please try again.' } })}\\n\\n`);
+          if (!res.destroyed) res.write(`data: ${JSON.stringify({ type: 'error', error: { message: 'The AI response timed out. Please try again.' } })}\n\n`);
         } else if (!clientAbort.signal.aborted) {
           console.error('Gemini stream read error:', streamError.message || streamError);
-          if (!res.destroyed) res.write(`data: ${JSON.stringify({ type: 'error', error: { message: 'The AI response stream was interrupted.' } })}\\n\\n`);
+          if (!res.destroyed) res.write(`data: ${JSON.stringify({ type: 'error', error: { message: 'The AI response stream was interrupted.' } })}\n\n`);
         }
       } finally {
         console.log(`[STREAM] chunks=${chunkCount}, finishReason=${lastFinishReason || 'none'}, clientAborted=${clientAbort.signal.aborted}, timedOut=${timeoutSignal.aborted}`);
         if (!res.destroyed && !res.writableEnded) {
-          res.write('data: [DONE]\\n\\n');
+          res.write('data: [DONE]\n\n');
           res.end();
         }
       }
