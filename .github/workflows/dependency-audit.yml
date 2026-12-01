@@ -55,5 +55,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nanaai-production-npm-audit
-          path: |\n            npm-audit-production.json\n            dependency-tree.txt
+          path: |
+            npm-audit-production.json
+            dependency-tree.txt
           retention-days: 14
