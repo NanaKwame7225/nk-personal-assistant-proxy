@@ -227,6 +227,12 @@ app.post('/v1/messages', async (req, res) => {
 
     if (stream) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse`;
+      const clientAbort = new AbortController();
+      const timeoutSignal = AbortSignal.timeout(60000);
+      const combinedSignal = AbortSignal.any([clientAbort.signal, timeoutSignal]);
+      res.on('close', () => {
+        if (!res.writableEnded) clientAbort.abort();
+      });
       const upstream = await fetch(url, {
         method: 'POST',
         headers: {
@@ -234,7 +240,7 @@ app.post('/v1/messages', async (req, res) => {
           'x-goog-api-key': GEMINI_API_KEY
         },
         body: JSON.stringify(geminiBody),
-        signal: AbortSignal.timeout(60000)
+        signal: combinedSignal
       });
 
       if (!upstream.ok) {
@@ -254,13 +260,14 @@ app.post('/v1/messages', async (req, res) => {
       const decoder = new TextDecoder();
       let buffer = '';
       let lastFinishReason = null;
+      let chunkCount = 0;
 
       try {
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
+          const lines = buffer.split('\\n');
           buffer = lines.pop();
           for (const line of lines) {
             if (!line.startsWith('data: ')) continue;
@@ -268,23 +275,31 @@ app.post('/v1/messages', async (req, res) => {
             if (!payload) continue;
             try {
               const chunk = JSON.parse(payload);
-              const text = chunk?.candidates?.[0]?.content?.parts?.[0]?.text;
-              if (chunk?.candidates?.[0]?.finishReason) {
-                lastFinishReason = chunk.candidates[0].finishReason;
-              }
+              const candidate = chunk?.candidates?.[0];
+              if (candidate?.finishReason) lastFinishReason = candidate.finishReason;
+              const text = (candidate?.content?.parts || []).map(part => part?.text || '').join('');
               if (text) {
+                chunkCount++;
                 const outEvent = { type: 'content_block_delta', delta: { text } };
-                res.write(`data: ${JSON.stringify(outEvent)}\n\n`);
+                res.write(`data: ${JSON.stringify(outEvent)}\\n\\n`);
               }
             } catch (e) { /* ignore partial/non-JSON lines */ }
           }
         }
-        if (lastFinishReason && lastFinishReason !== 'STOP') {
-          console.warn('Gemini stream finished with reason:', lastFinishReason, '- response may be truncated.');
+      } catch (streamError) {
+        if (timeoutSignal.aborted) {
+          console.error('Gemini stream timed out after 60 seconds.');
+          if (!res.destroyed) res.write(`data: ${JSON.stringify({ type: 'error', error: { message: 'The AI response timed out. Please try again.' } })}\\n\\n`);
+        } else if (!clientAbort.signal.aborted) {
+          console.error('Gemini stream read error:', streamError.message || streamError);
+          if (!res.destroyed) res.write(`data: ${JSON.stringify({ type: 'error', error: { message: 'The AI response stream was interrupted.' } })}\\n\\n`);
         }
       } finally {
-        res.write('data: [DONE]\n\n');
-        res.end();
+        console.log(`[STREAM] chunks=${chunkCount}, finishReason=${lastFinishReason || 'none'}, clientAborted=${clientAbort.signal.aborted}, timedOut=${timeoutSignal.aborted}`);
+        if (!res.destroyed && !res.writableEnded) {
+          res.write('data: [DONE]\\n\\n');
+          res.end();
+        }
       }
       return;
     }
