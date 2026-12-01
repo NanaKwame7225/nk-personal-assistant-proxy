@@ -844,7 +844,7 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
          }
        }
      }
-     const dataTask = /\b(data analysis|data analytics|analyse data|analyze data|dataset|spreadsheet analysis|excel analysis|business intelligence|dashboard|kpi|metrics|trend analysis|forecast|forecasting|statistical|statistics|data quality|anomaly detection|sales performance|financial analysis|revenue analysis|attendance analysis|survey analysis)\b/i.test(task);
+     const dataTask = taskData.length > 0 || /\b(data analysis|data analytics|analyse data|analyze data|dataset|spreadsheet analysis|excel analysis|business intelligence|dashboard|kpi|metrics|trend analysis|forecast|forecasting|statistical|statistics|data quality|anomaly detection|sales performance|financial analysis|revenue analysis|attendance analysis|survey analysis)\b/i.test(task);
      if (dataTask) {
        roles.push('DataMind — Data Analytics & Intelligence Specialist');
        try {
