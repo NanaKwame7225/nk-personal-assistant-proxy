@@ -176,8 +176,7 @@ async function askGemini(system, messages, maxTokens) {
   const geminiBody = {
     contents: toGeminiContents(messages),
     generationConfig: {
-      maxOutputTokens: effectiveMaxTokens,
-      thinkingConfig: { thinkingBudget: 0 }
+      maxOutputTokens: effectiveMaxTokens
     }
   };
   if (system) {
@@ -219,8 +218,7 @@ app.post('/v1/messages', async (req, res) => {
     const geminiBody = {
       contents: toGeminiContents(messages),
       generationConfig: {
-        maxOutputTokens: effectiveMaxTokens,
-        thinkingConfig: { thinkingBudget: 0 }
+        maxOutputTokens: effectiveMaxTokens
       }
     };
     if (system) {
@@ -325,8 +323,7 @@ app.post('/transcribe', async (req, res) => {
         ]
       }],
       generationConfig: {
-        maxOutputTokens: 1024,
-        thinkingConfig: { thinkingBudget: 0 }
+        maxOutputTokens: 1024
       }
     };
 
