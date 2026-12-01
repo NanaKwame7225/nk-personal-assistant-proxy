@@ -19,7 +19,7 @@
 // Optional environment variables:
 //   ALLOWED_ORIGIN   = the exact origin allowed to call /v1/messages
 //                      (defaults to https://nanakwame7225.github.io)
-//   GEMINI_MODEL     = which Gemini model to use (defaults to gemini-3.6-flash)
+//   GEMINI_MODEL     = which Gemini model to use (defaults to gemini-3.5-flash-lite)
 
 const express = require('express');
 const cors = require('cors');
@@ -28,7 +28,7 @@ const app = express();
 
 const ALLOWED_ORIGIN = (process.env.ALLOWED_ORIGIN || 'https://nanakwame7225.github.io').trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
-const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.6-flash').trim();
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
 const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const TELEGRAM_WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
 const PORT = process.env.PORT || 3000;
@@ -191,7 +191,8 @@ async function askGemini(system, messages, maxTokens) {
       'Content-Type': 'application/json',
       'x-goog-api-key': GEMINI_API_KEY
     },
-    body: JSON.stringify(geminiBody)
+    body: JSON.stringify(geminiBody),
+    signal: AbortSignal.timeout(60000)
   });
 
   const data = await upstream.json();
@@ -234,7 +235,8 @@ app.post('/v1/messages', async (req, res) => {
           'Content-Type': 'application/json',
           'x-goog-api-key': GEMINI_API_KEY
         },
-        body: JSON.stringify(geminiBody)
+        body: JSON.stringify(geminiBody),
+        signal: AbortSignal.timeout(60000)
       });
 
       if (!upstream.ok) {
