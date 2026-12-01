@@ -171,7 +171,7 @@ function toGeminiContents(messages) {
 
 // Non-streaming Gemini call. Used by both the Telegram bot and as a fallback.
 // Returns the full reply text.
-async function askGemini(system, messages, maxTokens) {
+async function askGemini(system, messages, maxTokens, signal) {
   const effectiveMaxTokens = Math.max((maxTokens || 600) + 400, 700);
   const geminiBody = {
     contents: toGeminiContents(messages),
@@ -191,7 +191,7 @@ async function askGemini(system, messages, maxTokens) {
       'x-goog-api-key': GEMINI_API_KEY
     },
     body: JSON.stringify(geminiBody),
-    signal: AbortSignal.timeout(60000)
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000)
   });
 
   const data = await upstream.json();
@@ -461,7 +461,7 @@ if (TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET) {
    if (!task) return res.status(400).json({ error: { message: 'A task is required.' } });
    if (task.length > 12000) return res.status(413).json({ error: { message: 'Task is too long (maximum 12,000 characters).' } });
    const runId = require('crypto').randomUUID();
-   const call = (prompt, maxTokens=1200) => askGemini('You are a specialist in a multi-agent task workflow. Distinguish assumptions from facts, and never claim external actions or file creation unless actually completed. TASK CONTEXT:\n'+context, [{role:'user',content:prompt}], maxTokens);
+   const taskController = new AbortController(); req.on('aborted', () => taskController.abort()); res.on('close', () => { if (!res.writableEnded) taskController.abort(); });\n   const call = (prompt, maxTokens=1200) => askGemini('You are a specialist in a multi-agent task workflow. Distinguish assumptions from facts, and never claim external actions or file creation unless actually completed. TASK CONTEXT:\n'+context, [{role:'user',content:prompt}], maxTokens, taskController.signal);
    try {
      console.log('[AGENT_TASK] start '+runId);
      const plan = await call('TASK:\n'+task+'\nCreate a concise plan, identify specialist roles, risks, deliverables, and verification criteria.');
