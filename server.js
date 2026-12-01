@@ -651,11 +651,12 @@ async function runArtifactSelfTest() {
 // This proxy keeps the DataMind endpoint configurable server-side and lets
 // NanaAI invoke the analytics engine without exposing provider credentials.
 const DATAMIND_BASE_URL = (process.env.DATAMIND_BASE_URL || 'https://datamind-backend-4pem.onrender.com').replace(/\/$/, '');
+const PHARMIQ_BASE_URL = (process.env.PHARMIQ_BASE_URL || 'https://pharmiq-backend-8zns.onrender.com').replace(/\/$/, '');
 
 app.get('/v1/integrations/status', async (req, res) => {
   const targets = {
     datamind: DATAMIND_BASE_URL + '/health',
-    pharmiq: 'https://pharmiq-backend-8zns.onrender.com/health'
+    pharmiq: PHARMIQ_BASE_URL + '/health'
   };
   const entries = await Promise.all(Object.entries(targets).map(async ([name, url]) => {
     try {
@@ -667,7 +668,59 @@ app.get('/v1/integrations/status', async (req, res) => {
     }
   }));
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, integrations: Object.fromEntries(entries), pharmiqAuthentication: 'subscriber_sign_in_required' });
+  res.json({ ok: true, integrations: Object.fromEntries(entries), pharmiqAuthentication: 'subscriber_token_link_required' });
+});
+
+
+const PHARMIQ_BASE_URL = (process.env.PHARMIQ_BASE_URL || 'https://pharmiq-backend-8zns.onrender.com').replace(/\/$/, '');
+app.post('/v1/integrations/pharmiq/link', rateLimit({ max: 5 }), async (req, res) => {
+  const token = String(req.body && req.body.token || '').trim();
+  if (!token || token.length > 5000) return res.status(400).json({ error: { message: 'A valid PharmIQ session token is required.' } });
+  try {
+    const upstream = await fetch(PHARMIQ_BASE_URL + '/api/auth/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ token }),
+      signal: AbortSignal.timeout(12000)
+    });
+    const data = await upstream.json().catch(() => ({}));
+    if (!upstream.ok || !data.valid) return res.status(401).json({ error: { message: 'PharmIQ could not validate this subscriber session. Please sign in to PharmIQ again.' } });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, integration: 'pharmiq', subscriber: { name: data.name || '', email: data.email || '', plan: data.plan || '' } });
+  } catch (error) {
+    console.error('[PHARMIQ_LINK] validation failed:', error.message);
+    res.status(502).json({ error: { message: 'PharmIQ is temporarily unavailable. Please retry.' } });
+  }
+});
+app.post('/v1/integrations/pharmiq/chat', rateLimit({ max: 10 }), async (req, res) => {
+  const token = String(req.headers['x-pharmiq-token'] || '').trim();
+  const body = req.body || {};
+  const message = String(body.message || '').trim();
+  if (!token) return res.status(401).json({ error: { message: 'Connect your PharmIQ subscriber account first.' } });
+  if (!message) return res.status(400).json({ error: { message: 'A message is required for PharmIQ.' } });
+  if (message.length > 8000) return res.status(413).json({ error: { message: 'Message is too long (maximum 8,000 characters).' } });
+  try {
+    const upstream = await fetch(PHARMIQ_BASE_URL + '/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({
+        message,
+        mode: String(body.mode || 'general').slice(0, 50),
+        history: Array.isArray(body.history) ? body.history.slice(-6) : [],
+        location: String(body.location || 'Ghana').slice(0, 100),
+        role: String(body.role || 'Healthcare Professional').slice(0, 80)
+      }),
+      signal: AbortSignal.timeout(90000)
+    });
+    const result = await upstream.json().catch(() => ({}));
+    if (upstream.status === 401 || upstream.status === 403) return res.status(upstream.status).json({ error: { message: result.error || 'Your PharmIQ subscriber session is no longer valid. Please reconnect.' } });
+    if (!upstream.ok) return res.status(upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502)
+      .json({ error: { message: result.error || 'PharmIQ could not complete the request.' } });
+    res.json({ ok: true, integration: 'pharmiq', result });
+  } catch (error) {
+    console.error('[PHARMIQ_CHAT] request failed:', error.message);
+    res.status(502).json({ error: { message: 'PharmIQ is temporarily unavailable. Please retry shortly.' } });
+  }
 });
 
 app.post('/v1/integrations/datamind/chat', rateLimit({ max: 10 }), async (req, res) => {
