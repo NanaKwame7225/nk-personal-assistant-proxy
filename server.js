@@ -38,6 +38,44 @@ const TELEGRAM_WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim
 const PORT = process.env.PORT || 3000;
 let artifactSelfTest = { status: 'pending', checkedAt: null, formats: {} };
 
+// Trust Render's nearest edge proxy so per-client limits use the real client IP.
+app.set('trust proxy', 1);
+const NANAAI_RATE_LIMITS = new Map();
+function rateLimit({ windowMs = 60_000, max = 30 } = {}) {
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    let entry = NANAAI_RATE_LIMITS.get(key);
+    if (!entry || now - entry.startedAt >= windowMs) {
+      entry = { startedAt: now, count: 0 };
+      NANAAI_RATE_LIMITS.set(key, entry);
+    }
+    entry.count += 1;
+    res.setHeader('RateLimit-Limit', String(max));
+    res.setHeader('RateLimit-Remaining', String(Math.max(0, max - entry.count)));
+    res.setHeader('RateLimit-Reset', String(Math.ceil((entry.startedAt + windowMs) / 1000)));
+    if (entry.count > max) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((entry.startedAt + windowMs - now) / 1000))));
+      return res.status(429).json({ error: { message: 'Too many requests. Please wait a moment and try again.' } });
+    }
+    if (NANAAI_RATE_LIMITS.size > 5000) {
+      for (const [ip, value] of NANAAI_RATE_LIMITS) {
+        if (now - value.startedAt >= windowMs) NANAAI_RATE_LIMITS.delete(ip);
+      }
+    }
+    next();
+  };
+}
+
+// Baseline browser security headers without adding another dependency.
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=()');
+  next();
+});
+
 if (!GEMINI_API_KEY) {
   console.error('FATAL: GEMINI_API_KEY environment variable is not set.');
   process.exit(1);
@@ -135,18 +173,13 @@ app.use(cors({
 app.use(express.json({ limit: '25mb' })); // raised for voice-note audio uploads
 
 app.get('/health', (req, res) => {
-  const crypto = require('crypto');
-  const secretFingerprint = TELEGRAM_WEBHOOK_SECRET
-    ? crypto.createHash('sha256').update(TELEGRAM_WEBHOOK_SECRET).digest('hex').slice(0, 12)
-    : null;
+  res.setHeader('Cache-Control', 'no-store');
   res.json({
     ok: true,
     provider: 'gemini',
     model: GEMINI_MODEL,
     artifactGeneration: artifactSelfTest,
-    telegram: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET),
-    webhookSecretLength: TELEGRAM_WEBHOOK_SECRET ? TELEGRAM_WEBHOOK_SECRET.length : 0,
-    webhookSecretFingerprint: secretFingerprint
+    telegram: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET)
   });
 });
 
@@ -216,10 +249,11 @@ async function askGemini(system, messages, maxTokens, signal) {
 
 // ---------- Web chat proxy (used by the GitHub Pages frontend) ----------
 
-app.post('/v1/messages', async (req, res) => {
+app.post('/v1/messages', rateLimit({ max: 30 }), async (req, res) => {
   try {
     const { system, messages, max_tokens, stream } = req.body || {};
-    const effectiveMaxTokens = Math.max((max_tokens || 600) + 400, 700);
+    const requestedTokens = Number(max_tokens) || 600;
+    const effectiveMaxTokens = Math.min(8192, Math.max(requestedTokens + 400, 700));
 
     const geminiBody = {
       contents: toGeminiContents(messages),
@@ -326,7 +360,7 @@ app.post('/v1/messages', async (req, res) => {
 // Gemini (same API key as the chat) which transcribes the speech and returns
 // the plain text. This is far more reliable than the browser Web Speech API.
 
-app.post('/transcribe', async (req, res) => {
+app.post('/transcribe', rateLimit({ max: 8 }), async (req, res) => {
   try {
     const { audio, mime } = req.body || {};
     if (!audio) {
@@ -568,7 +602,7 @@ async function runArtifactSelfTest() {
 // ---------- Multi-specialist task orchestration ----------
  // Text-only orchestration: plan, specialist perspectives, validation, synthesis.
  // This endpoint does not execute external actions or expose secrets.
- app.post('/v1/agent/task', async (req, res) => {
+ app.post('/v1/agent/task', rateLimit({ max: 8 }), async (req, res) => {
    const task = String(req.body?.task || '').trim();
    const context = (typeof req.body?.context === 'string' ? req.body.context : JSON.stringify(req.body?.context || '')).slice(0, 12000);
    if (!task) return res.status(400).json({ error: { message: 'A task is required.' } });
