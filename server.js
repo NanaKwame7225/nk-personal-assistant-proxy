@@ -461,7 +461,8 @@ if (TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET) {
    if (!task) return res.status(400).json({ error: { message: 'A task is required.' } });
    if (task.length > 12000) return res.status(413).json({ error: { message: 'Task is too long (maximum 12,000 characters).' } });
    const runId = require('crypto').randomUUID();
-   const taskController = new AbortController(); req.on('aborted', () => taskController.abort()); res.on('close', () => { if (!res.writableEnded) taskController.abort(); });\n   const call = (prompt, maxTokens=1200) => askGemini('You are a specialist in a multi-agent task workflow. Distinguish assumptions from facts, and never claim external actions or file creation unless actually completed. TASK CONTEXT:\n'+context, [{role:'user',content:prompt}], maxTokens, taskController.signal);
+   const taskController = new AbortController(); req.on('aborted', () => taskController.abort()); res.on('close', () => { if (!res.writableEnded) taskController.abort(); });
+   const call = (prompt, maxTokens=1200) => askGemini('You are a specialist in a multi-agent task workflow. Distinguish assumptions from facts, and never claim external actions or file creation unless actually completed. TASK CONTEXT:\n'+context, [{role:'user',content:prompt}], maxTokens, taskController.signal);
    try {
      console.log('[AGENT_TASK] start '+runId);
      const plan = await call('TASK:\n'+task+'\nCreate a concise plan, identify specialist roles, risks, deliverables, and verification criteria.');
