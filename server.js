@@ -457,7 +457,7 @@ if (TELEGRAM_BOT_TOKEN && TELEGRAM_WEBHOOK_SECRET) {
  // This endpoint does not execute external actions or expose secrets.
  app.post('/v1/agent/task', async (req, res) => {
    const task = String(req.body?.task || '').trim();
-   const context = String(req.body?.context || '').slice(0, 12000);
+   const context = (typeof req.body?.context === 'string' ? req.body.context : JSON.stringify(req.body?.context || '')).slice(0, 12000);
    if (!task) return res.status(400).json({ error: { message: 'A task is required.' } });
    if (task.length > 12000) return res.status(413).json({ error: { message: 'Task is too long (maximum 12,000 characters).' } });
    const runId = require('crypto').randomUUID();
