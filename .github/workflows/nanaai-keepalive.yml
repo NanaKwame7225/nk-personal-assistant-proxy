@@ -1,6 +1,9 @@
 name: NanaAI uptime check
 
 on:
+  push:
+    paths:
+      - '.github/workflows/nanaai-keepalive.yml'
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
