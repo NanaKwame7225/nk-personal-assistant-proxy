@@ -167,7 +167,7 @@ app.use(cors({
     return callback(null, false);
   },
   methods: ['GET', 'POST', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-PharmIQ-Token']
 }));
 
 app.use(express.json({ limit: '25mb' })); // raised for voice-note audio uploads
