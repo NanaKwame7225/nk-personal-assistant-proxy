@@ -672,7 +672,7 @@ app.get('/v1/integrations/status', async (req, res) => {
 });
 
 
-const PHARMIQ_BASE_URL = (process.env.PHARMIQ_BASE_URL || 'https://pharmiq-backend-8zns.onrender.com').replace(/\/$/, '');
+
 app.post('/v1/integrations/pharmiq/link', rateLimit({ max: 5 }), async (req, res) => {
   const token = String(req.body && req.body.token || '').trim();
   if (!token || token.length > 5000) return res.status(400).json({ error: { message: 'A valid PharmIQ session token is required.' } });
