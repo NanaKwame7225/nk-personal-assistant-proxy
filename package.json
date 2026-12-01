@@ -12,6 +12,10 @@
   },
   "dependencies": {
     "express": "^4.19.2",
-    "cors": "^2.8.5"
+    "cors": "^2.8.5",
+    "docx": "^9.5.1",
+    "exceljs": "^4.4.0",
+    "pdfkit": "^0.17.2",
+    "pptxgenjs": "^3.12.0"
   }
 }
