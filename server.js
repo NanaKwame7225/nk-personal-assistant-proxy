@@ -796,6 +796,7 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
  app.post('/v1/agent/task', rateLimit({ max: 8 }), async (req, res) => {
    const task = String(req.body?.task || '').trim();
    const context = (typeof req.body?.context === 'string' ? req.body.context : JSON.stringify(req.body?.context || '')).slice(0, 12000);
+   const taskData = Array.isArray(req.body?.data) ? req.body.data.filter(row => row && typeof row === 'object' && !Array.isArray(row)).slice(0, 5000) : [];
    if (!task) return res.status(400).json({ error: { message: 'A task is required.' } });
    if (task.length > 12000) return res.status(413).json({ error: { message: 'Task is too long (maximum 12,000 characters).' } });
    const runId = require('crypto').randomUUID();
@@ -853,7 +854,7 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
            body: JSON.stringify({
              message: 'You are contributing as NanaAI’s DataMind analytics specialist. Analyse the request and supplied context. Provide evidence-led findings, identify data limitations, explain methods, and distinguish calculated results from assumptions. Do not claim to have analysed data that was not supplied.\\n\\nTASK: ' + task,
              tool: null,
-             data: [],
+             data: taskData,
              context: context,
              industry: 'general',
              history: []
