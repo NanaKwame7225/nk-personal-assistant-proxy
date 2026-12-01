@@ -599,6 +599,66 @@ async function runArtifactSelfTest() {
   console.log('[ARTIFACT_SELFTEST] ' + artifactSelfTest.status.toUpperCase());
 }
 
+// ---------- Connected intelligence: DataMind ----------
+// This proxy keeps the DataMind endpoint configurable server-side and lets
+// NanaAI invoke the analytics engine without exposing provider credentials.
+const DATAMIND_BASE_URL = (process.env.DATAMIND_BASE_URL || 'https://datamind-backend-4pem.onrender.com').replace(/\/$/, '');
+
+app.get('/v1/integrations/status', async (req, res) => {
+  const targets = {
+    datamind: DATAMIND_BASE_URL + '/health',
+    pharmiq: 'https://pharmiq-backend-8zns.onrender.com/health'
+  };
+  const entries = await Promise.all(Object.entries(targets).map(async ([name, url]) => {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      const data = await response.json().catch(() => ({}));
+      return [name, { reachable: response.ok, status: response.status, service: data.service || data.status || 'unknown' }];
+    } catch (error) {
+      return [name, { reachable: false, error: 'upstream_unavailable' }];
+    }
+  }));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, integrations: Object.fromEntries(entries), pharmiqAuthentication: 'subscriber_sign_in_required' });
+});
+
+app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req, res) => {
+  const body = req.body || {};
+  const rows = body.inline_data;
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return res.status(400).json({ error: { message: 'Provide a non-empty inline_data array of records for DataMind analysis.' } });
+  }
+  if (rows.length > 5000 || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
+    return res.status(413).json({ error: { message: 'DataMind accepts up to 5,000 object records per request.' } });
+  }
+  const payload = {
+    query: String(body.query || 'Analyse the supplied dataset').slice(0, 8000),
+    industry: String(body.industry || 'general').slice(0, 80),
+    inline_data: rows,
+    enable_viz: body.enable_viz !== false,
+    enable_anomaly_detection: body.enable_anomaly_detection !== false,
+    enable_forecast: body.enable_forecast === true
+  };
+  try {
+    const upstream = await fetch(DATAMIND_BASE_URL + '/api/v1/analysis/analyse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(90000)
+    });
+    const result = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      console.warn('[DATAMIND] upstream returned', upstream.status);
+      return res.status(upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502)
+        .json({ error: { message: result.detail || result.error || 'DataMind analysis service could not complete the request.' } });
+    }
+    res.json({ ok: true, integration: 'datamind', result });
+  } catch (error) {
+    console.error('[DATAMIND] request failed:', error.message);
+    res.status(502).json({ error: { message: 'DataMind is temporarily unavailable. Please retry shortly.' } });
+  }
+});
+
 // ---------- Multi-specialist task orchestration ----------
  // Text-only orchestration: plan, specialist perspectives, validation, synthesis.
  // This endpoint does not execute external actions or expose secrets.
