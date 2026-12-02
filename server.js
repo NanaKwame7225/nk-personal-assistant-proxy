@@ -647,7 +647,7 @@ async function buildTaskArtifact(format, task, content) {
 
 
 async function runArtifactSelfTest() {
-  const sample = '# NanaAI Artifact Self-Test\\n\\nA generated sample document.\\n\\n| Student | Status |\\n|---|---|\\n| Sample Student | Present |';
+  const sample = '# NanaAI Artifact Self-Test\n\nA generated sample document.\n\n| Student | Status |\n|---|---|\n| Sample Student | Present |';
   const checks = [
     ['docx', 'PK'], ['xlsx', 'PK'], ['pptx', 'PK'], ['pdf', '%PDF'], ['csv', '\uFEFFStudent,Status']
   ];
