@@ -548,10 +548,11 @@ function cleanFileStem(value) {
 }
 function taskFileFormat(task) {
   const t=String(task||'').toLowerCase();
+  if (/\b(csv|comma[- ]separated values?|\.csv)\b/.test(t)) return 'csv';
   if (/\b(excel|spreadsheet|workbook|\.xlsx)\b/.test(t)) return 'xlsx';
   if (/\b(powerpoint|presentation|slides|\.pptx)\b/.test(t)) return 'pptx';
   if (/\b(pdf|\.pdf)\b/.test(t)) return 'pdf';
-  if (/\b(word document|word file|\.docx|docx)\b/.test(t)) return 'docx';
+  if (/\b(word|document|report|memo|proposal|letter|\.docx|docx)\b/.test(t) && /\b(create|make|generate|build|prepare|write|export|download)\b/.test(t)) return 'docx';
   return null;
 }
 function plainLines(text) {
@@ -566,7 +567,15 @@ function extractMarkdownTable(text) {
 async function buildTaskArtifact(format, task, content) {
   const stem=cleanFileStem(task.slice(0,90));
   let buffer, mimeType, filename;
-  if(format==='xlsx'){
+  if(format==='csv'){
+    const table=extractMarkdownTable(content);
+    const rows=table.length?table:[['Content'],...plainLines(content).map(line=>[line.replace(/^#{1,6}\\s*/,'').replace(/^[-*]\\s*/, '')])];
+    const csv=rows.map(row=>row.map(value=>{
+      const cell=String(value??'');
+      return /[",\\r\\n]/.test(cell)?'"'+cell.replace(/"/g,'""')+'"':cell;
+    }).join(',')).join('\\r\\n')+'\\r\\n';
+    buffer=Buffer.from('\\uFEFF'+csv,'utf8'); mimeType='text/csv;charset=utf-8'; filename=stem+'.csv';
+  } else if(format==='xlsx'){
     const wb=new ExcelJS.Workbook(); wb.creator='NanaAI'; wb.created=new Date();
     const ws=wb.addWorksheet('Task Output',{views:[{state:'frozen',ySplit:1}]});
     const table=extractMarkdownTable(content);
@@ -626,7 +635,7 @@ async function buildTaskArtifact(format, task, content) {
 async function runArtifactSelfTest() {
   const sample = '# NanaAI Artifact Self-Test\\n\\nA generated sample document.\\n\\n| Student | Status |\\n|---|---|\\n| Sample Student | Present |';
   const checks = [
-    ['docx', 'PK'], ['xlsx', 'PK'], ['pptx', 'PK'], ['pdf', '%PDF']
+    ['docx', 'PK'], ['xlsx', 'PK'], ['pptx', 'PK'], ['pdf', '%PDF'], ['csv', '\uFEFFStudent,Status']
   ];
   const results = {};
   for (const [format, signature] of checks) {
@@ -634,7 +643,7 @@ async function runArtifactSelfTest() {
       const artifact = await buildTaskArtifact(format, 'NanaAI artifact self test', sample);
       const bytes = Buffer.from(artifact.base64, 'base64');
       const expected = Buffer.from(signature);
-      const passed = bytes.length > 100 && bytes.subarray(0, expected.length).equals(expected);
+      const passed = bytes.length > (format === 'csv' ? 10 : 100) && bytes.subarray(0, expected.length).equals(expected);
       results[format] = { ok: passed, bytes: bytes.length, filename: artifact.filename };
       if (!passed) throw new Error(format + ' output signature/size check failed');
       console.log('[ARTIFACT_SELFTEST] PASS ' + format + ' (' + bytes.length + ' bytes)');
