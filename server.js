@@ -230,6 +230,7 @@ app.get('/auth/me', ownerAuth, (_req, res) => {
 });
 // Protect every AI, transcription, task and integration endpoint. Health and login remain public.
 app.use(['/v1/messages', '/transcribe', '/v1/agent', '/v1/integrations'], ownerAuth);
+app.use('/v1/extensions', ownerAuth);
 
 // ---------- Shared Gemini calling logic ----------
 
@@ -888,6 +889,117 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
    } catch(err) { console.error('[AGENT_TASK] failed '+runId,err); return res.status(502).json({error:{message:'Multi-specialist workflow failed. Retry the task.'}}); }
  });
  
+
+
+// ---------- Secure remote MCP gateway ----------
+// Only HTTPS remote Streamable HTTP MCP endpoints are accepted here.
+// Local stdio servers must be connected through the separately installed desktop bridge.
+// Credentials are request-scoped: they are never written to disk or logged.
+const dns = require('dns').promises;
+const https = require('https');
+const net = require('net');
+
+function isPublicIPv4(ip) {
+  if (net.isIP(ip) !== 4) return false;
+  const p = ip.split('.').map(Number), a=p[0], b=p[1], c=p[2];
+  if (a===0 || a===10 || a===127 || a>=224) return false;
+  if (a===100 && b>=64 && b<=127) return false;
+  if (a===169 && b===254) return false;
+  if (a===172 && b>=16 && b<=31) return false;
+  if (a===192 && (b===168 || (b===0 && c===0) || (b===0 && c===2))) return false;
+  if (a===198 && (b===18 || b===19 || (b===51 && c===100))) return false;
+  if (a===203 && b===0 && c===113) return false;
+  if (a===255) return false;
+  return true;
+}
+async function validateMcpEndpoint(raw) {
+  let u;
+  try { u = new URL(String(raw || '')); } catch (_) { throw new Error('Enter a valid MCP endpoint URL.'); }
+  if (u.protocol !== 'https:' || u.username || u.password || u.hash) throw new Error('MCP endpoints must use HTTPS and cannot contain embedded credentials or fragments.');
+  if (u.port && u.port !== '443') throw new Error('Only standard HTTPS port 443 is supported by the hosted MCP gateway.');
+  const host = u.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || net.isIP(host)) throw new Error('Private, local and IP-literal MCP endpoints are not allowed.');
+  const records = await dns.lookup(host, { all: true, verbatim: true });
+  const ipv4 = records.map(r=>r.address).find(isPublicIPv4);
+  if (!ipv4 || records.some(r => net.isIP(r.address)===4 && !isPublicIPv4(r.address))) throw new Error('The MCP hostname must resolve only to public IPv4 addresses.');
+  return { url:u, host, ipv4 };
+}
+function mcpHttpsPost(target, payload, bearer, sessionId) {
+  return new Promise((resolve,reject)=>{
+    const body=JSON.stringify(payload);
+    const headers={'Content-Type':'application/json','Accept':'application/json, text/event-stream','Content-Length':Buffer.byteLength(body)};
+    if(bearer)headers.Authorization='Bearer '+bearer;
+    if(sessionId)headers['MCP-Session-Id']=sessionId;
+    const req=https.request({
+      protocol:'https:',hostname:target.host,port:443,path:target.url.pathname+target.url.search,method:'POST',
+      servername:target.host,rejectUnauthorized:true,timeout:25000,
+      lookup:(_hostname,_options,cb)=>cb(null,target.ipv4,4),
+      headers
+    },res=>{
+      const chunks=[];let size=0;
+      res.on('data',chunk=>{size+=chunk.length;if(size>1024*1024){req.destroy(new Error('MCP response exceeded 1 MB.'));return;}chunks.push(chunk)});
+      res.on('end',()=>{
+        const raw=Buffer.concat(chunks).toString('utf8');
+        const sid=res.headers['mcp-session-id']||sessionId||null;
+        if(res.statusCode<200||res.statusCode>=300){resolve({ok:false,status:res.statusCode,error:'MCP server returned HTTP '+res.statusCode+'.',sessionId:sid});return;}
+        try {
+          let data;
+          if(String(res.headers['content-type']||'').includes('text/event-stream')){
+            const events=raw.split(/\r?\n\r?\n/).flatMap(block=>block.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trim())).filter(Boolean);
+            data=events.length?JSON.parse(events[events.length-1]):{};
+          } else data=raw?JSON.parse(raw):{};
+          resolve({ok:true,data,sessionId:sid});
+        } catch (_) { resolve({ok:false,status:502,error:'MCP server returned an unreadable protocol response.',sessionId:sid}); }
+      });
+    });
+    req.on('timeout',()=>req.destroy(new Error('MCP server timed out.')));
+    req.on('error',reject);
+    req.write(body);req.end();
+  });
+}
+async function mcpInitialize(target,bearer) {
+  const init=await mcpHttpsPost(target,{jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'NanaAI',version:'1.0.0'}}},bearer,null);
+  if(!init.ok||init.data?.error||!init.data?.result)throw new Error(init.error||init.data?.error?.message||'MCP initialization failed.');
+  const session=init.sessionId;
+  const notify=await mcpHttpsPost(target,{jsonrpc:'2.0',method:'notifications/initialized',params:{}},bearer,session);
+  if(!notify.ok)throw new Error(notify.error||'MCP initialization acknowledgement failed.');
+  return session;
+}
+app.post('/v1/extensions/mcp/discover', rateLimit({windowMs:60000,max:12}), async(req,res)=>{
+  try {
+    const endpoint=await validateMcpEndpoint(req.body?.url);
+    const bearer=String(req.body?.token||'').trim();
+    if(bearer.length>4000)return res.status(400).json({error:{message:'MCP credential is too long.'}});
+    const session=await mcpInitialize(endpoint,bearer);
+    const listed=await mcpHttpsPost(endpoint,{jsonrpc:'2.0',id:2,method:'tools/list',params:{}},bearer,session);
+    if(!listed.ok||listed.data?.error)return res.status(502).json({error:{message:listed.error||listed.data?.error?.message||'MCP tool discovery failed.'}});
+    const tools=Array.isArray(listed.data?.result?.tools)?listed.data.result.tools.slice(0,100).map(t=>({name:String(t.name||'').slice(0,120),description:String(t.description||'').slice(0,1000),inputSchema:t.inputSchema&&typeof t.inputSchema==='object'?t.inputSchema:{type:'object',properties:{}}})): [];
+    res.setHeader('Cache-Control','no-store');
+    res.json({ok:true,serverInfo:{name:'MCP server',protocolVersion:'2025-03-26'},tools,sessionId:session});
+  } catch(error) {
+    console.warn('[MCP_DISCOVER]',error.message);
+    res.status(400).json({error:{message:error.message||'Unable to connect to this MCP server.'}});
+  }
+});
+app.post('/v1/extensions/mcp/call', rateLimit({windowMs:60000,max:20}), async(req,res)=>{
+  try {
+    const endpoint=await validateMcpEndpoint(req.body?.url);
+    const bearer=String(req.body?.token||'').trim();
+    const toolName=String(req.body?.toolName||'').trim();
+    const args=req.body?.arguments&&typeof req.body.arguments==='object'&&!Array.isArray(req.body.arguments)?req.body.arguments:{};
+    if(!toolName||toolName.length>120)return res.status(400).json({error:{message:'A valid MCP tool name is required.'}});
+    if(bearer.length>4000)return res.status(400).json({error:{message:'MCP credential is too long.'}});
+    const session=await mcpInitialize(endpoint,bearer);
+    const called=await mcpHttpsPost(endpoint,{jsonrpc:'2.0',id:3,method:'tools/call',params:{name:toolName,arguments:args}},bearer,session);
+    if(!called.ok||called.data?.error)return res.status(502).json({error:{message:called.error||called.data?.error?.message||'MCP tool call failed.'}});
+    res.setHeader('Cache-Control','no-store');
+    res.json({ok:true,result:called.data?.result||{}});
+  } catch(error) {
+    console.warn('[MCP_CALL]',error.message);
+    res.status(400).json({error:{message:error.message||'Unable to invoke this MCP tool.'}});
+  }
+});
+
 app.use((req, res) => {
   console.log(`[404 UNMATCHED] ${req.method} ${req.originalUrl}`);
   res.status(404).send('Not Found');
