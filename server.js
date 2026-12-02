@@ -183,6 +183,23 @@ app.get('/health', (req, res) => {
   });
 });
 
+app.get('/health/ai', rateLimit({ max: 3 }), async (req, res) => {
+  const started = Date.now();
+  try {
+    const answer = await askGemini(
+      'You are a connectivity checker. Reply with exactly NANA_AI_OK.',
+      [{ role: 'user', content: 'Confirm the AI model is responding.' }],
+      20
+    );
+    if (!String(answer || '').trim()) throw new Error('Empty AI response');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, model: GEMINI_MODEL, latencyMs: Date.now() - started });
+  } catch (error) {
+    console.error('[AI_HEALTH] Model connectivity failed:', error.message || error);
+    res.status(503).json({ ok: false, model: GEMINI_MODEL, message: 'AI model connectivity check failed.' });
+  }
+});
+
 
 // ---------- NanaAI single-owner authentication ----------
 const crypto = require('crypto');
