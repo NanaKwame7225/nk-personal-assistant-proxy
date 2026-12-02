@@ -1002,6 +1002,48 @@ app.post('/v1/extensions/mcp/call', rateLimit({windowMs:60000,max:20}), async(re
   }
 });
 
+
+async function extensionApiRequest(target, method, payload, token, authHeader) {
+  return new Promise((resolve,reject)=>{
+    const body=['GET','HEAD'].includes(method)?'':JSON.stringify(payload??{});
+    const headers={'Accept':'application/json, text/plain, */*'};
+    if(body){headers['Content-Type']='application/json';headers['Content-Length']=Buffer.byteLength(body);}
+    if(token)headers[authHeader]=authHeader.toLowerCase()==='authorization'?'Bearer '+token:token;
+    const req=https.request({protocol:'https:',hostname:target.host,port:443,path:target.url.pathname+target.url.search,method,servername:target.host,rejectUnauthorized:true,timeout:25000,lookup:(_h,_o,cb)=>cb(null,target.ipv4,4),headers},response=>{
+      const chunks=[];let size=0;
+      response.on('data',chunk=>{size+=chunk.length;if(size>1024*1024){req.destroy(new Error('Plugin response exceeded 1 MB.'));return;}chunks.push(chunk)});
+      response.on('end',()=>{
+        const raw=Buffer.concat(chunks).toString('utf8');
+        let data=raw;
+        try{data=raw?JSON.parse(raw):null}catch(_){}
+        resolve({status:response.statusCode,ok:response.statusCode>=200&&response.statusCode<300,data});
+      });
+    });
+    req.on('timeout',()=>req.destroy(new Error('Plugin API timed out.')));
+    req.on('error',reject);
+    if(body)req.write(body);req.end();
+  });
+}
+app.post('/v1/extensions/plugins/request',rateLimit({windowMs:60000,max:20}),async(req,res)=>{
+  try{
+    const endpoint=await validateMcpEndpoint(req.body?.url);
+    const method=String(req.body?.method||'GET').toUpperCase();
+    if(!['GET','POST','PUT','PATCH','DELETE'].includes(method))return res.status(400).json({error:{message:'Unsupported plugin request method.'}});
+    const token=String(req.body?.token||'').trim();
+    if(token.length>4000)return res.status(400).json({error:{message:'Plugin credential is too long.'}});
+    const authHeader=String(req.body?.authHeader||'Authorization').trim();
+    if(!(authHeader.toLowerCase()==='authorization'||/^x-[a-z0-9-]{1,50}$/i.test(authHeader)))return res.status(400).json({error:{message:'Use Authorization or a custom X-* API-key header.'}});
+    const payload=req.body?.body&&typeof req.body.body==='object'&&!Array.isArray(req.body.body)?req.body.body:{};
+    if(Buffer.byteLength(JSON.stringify(payload))>65536)return res.status(413).json({error:{message:'Plugin request body exceeds 64 KB.'}});
+    const result=await extensionApiRequest(endpoint,method,payload,token,authHeader);
+    res.setHeader('Cache-Control','no-store');
+    res.json({ok:true,status:result.status,upstreamOk:result.ok,result:result.data});
+  }catch(error){
+    console.warn('[PLUGIN_REQUEST]',error.message);
+    res.status(400).json({error:{message:error.message||'Plugin API request failed.'}});
+  }
+});
+
 app.use((req, res) => {
   console.log(`[404 UNMATCHED] ${req.method} ${req.originalUrl}`);
   res.status(404).send('Not Found');
