@@ -915,13 +915,13 @@ function isPublicIPv4(ip) {
 async function validateMcpEndpoint(raw) {
   let u;
   try { u = new URL(String(raw || '')); } catch (_) { throw new Error('Enter a valid MCP endpoint URL.'); }
-  if (u.protocol !== 'https:' || u.username || u.password || u.hash) throw new Error('MCP endpoints must use HTTPS and cannot contain embedded credentials or fragments.');
+  if (u.protocol !== 'https:' || u.username || u.password || u.hash) throw new Error('Extension endpoints must use HTTPS and cannot contain embedded credentials or fragments.');
   if (u.port && u.port !== '443') throw new Error('Only standard HTTPS port 443 is supported by the hosted MCP gateway.');
   const host = u.hostname.toLowerCase();
-  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || net.isIP(host)) throw new Error('Private, local and IP-literal MCP endpoints are not allowed.');
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || net.isIP(host)) throw new Error('Private, local and IP-literal extension endpoints are not allowed.');
   const records = await dns.lookup(host, { all: true, verbatim: true });
   const ipv4 = records.map(r=>r.address).find(isPublicIPv4);
-  if (!ipv4 || records.some(r => net.isIP(r.address)===4 && !isPublicIPv4(r.address))) throw new Error('The MCP hostname must resolve only to public IPv4 addresses.');
+  if (!ipv4 || records.some(r => net.isIP(r.address)===4 && !isPublicIPv4(r.address))) throw new Error('The extension hostname must resolve only to public IPv4 addresses.');
   return { url:u, host, ipv4 };
 }
 function mcpHttpsPost(target, payload, bearer, sessionId) {
