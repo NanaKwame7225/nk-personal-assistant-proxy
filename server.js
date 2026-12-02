@@ -906,7 +906,7 @@ function isPublicIPv4(ip) {
   if (a===100 && b>=64 && b<=127) return false;
   if (a===169 && b===254) return false;
   if (a===172 && b>=16 && b<=31) return false;
-  if (a===192 && (b===168 || (b===0 && c===0) || (b===0 && c===2))) return false;
+  if (a===192 && (b===168 || (b===0 && (c===0 || c===2)) || (b===88 && c===99))) return false;
   if (a===198 && (b===18 || b===19 || (b===51 && c===100))) return false;
   if (a===203 && b===0 && c===113) return false;
   if (a===255) return false;
@@ -916,7 +916,8 @@ async function validateMcpEndpoint(raw) {
   let u;
   try { u = new URL(String(raw || '')); } catch (_) { throw new Error('Enter a valid MCP endpoint URL.'); }
   if (u.protocol !== 'https:' || u.username || u.password || u.hash) throw new Error('Extension endpoints must use HTTPS and cannot contain embedded credentials or fragments.');
-  if (u.port && u.port !== '443') throw new Error('Only standard HTTPS port 443 is supported by the hosted MCP gateway.');
+  if (u.port && u.port !== '443') throw new Error('Only standard HTTPS port 443 is supported by the hosted extension gateway.');
+  if (u.href.length > 2048 || [...u.searchParams.keys()].some(k => /token|secret|password|api[_-]?key|auth/i.test(k))) throw new Error('Keep credentials out of endpoint URLs; use the secure credential field instead.');
   const host = u.hostname.toLowerCase();
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || net.isIP(host)) throw new Error('Private, local and IP-literal extension endpoints are not allowed.');
   const records = await dns.lookup(host, { all: true, verbatim: true });
