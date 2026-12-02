@@ -555,6 +555,20 @@ function taskFileFormat(task) {
   if (/\b(word|document|report|memo|proposal|letter|\.docx|docx)\b/.test(t) && /\b(create|make|generate|build|prepare|write|export|download)\b/.test(t)) return 'docx';
   return null;
 }
+function taskDomainSpecialists(task) {
+  const t=String(task||'');
+  const rules = [
+    { role: 'Legal & Regulatory Research Specialist', pattern: /\b(legal|lawyer|law|contract|litigation|statute|regulation|regulatory|compliance|privacy policy|terms of service|due diligence)\b/i },
+    { role: 'Business Strategy & Market Intelligence Specialist', pattern: /\b(business|startup|market|competitor|go[- ]to[- ]market|strategy|revenue|customer acquisition|growth plan|business model)\b/i },
+    { role: 'Financial Planning & Modelling Specialist', pattern: /\b(finance|financial|budget|cash ?flow|profit|loss|valuation|costing|pricing|investment|financial model)\b/i },
+    { role: 'Software Engineering & Systems Architecture Specialist', pattern: /\b(software|application|app|website|api|backend|frontend|database|code|system design|architecture|debug|deploy)\b/i },
+    { role: 'Education & Learning Design Specialist', pattern: /\b(education|school|student|teacher|curriculum|lesson plan|assessment|training|learning|teaching)\b/i },
+    { role: 'People & HR Operations Specialist', pattern: /\b(hr|human resources|recruit|recruitment|employee|staff|performance management|payroll|workforce)\b/i },
+    { role: 'Cybersecurity & Privacy Specialist', pattern: /\b(cybersecurity|cyber security|penetration test|vulnerability|incident response|threat model|information security|data privacy)\b/i },
+    { role: 'Operations & Project Delivery Specialist', pattern: /\b(operations|process|workflow|project management|logistics|supply chain|implementation plan|service delivery)\b/i }
+  ];
+  return rules.filter(item => item.pattern.test(t)).slice(0, 3).map(item => item.role);
+}
 function plainLines(text) {
   return String(text||'').replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean);
 }
@@ -661,6 +675,13 @@ async function runArtifactSelfTest() {
   ];
   const intentFailures = intentCases.filter(([task, expected]) => taskFileFormat(task) !== expected);
   results.intentRouting = { ok: intentFailures.length === 0, failedCases: intentFailures.map(x => x[0]) };
+  const roleCases = [
+    ['Draft a contract and compliance review', 'Legal & Regulatory Research Specialist'],
+    ['Build a student attendance management app', 'Software Engineering & Systems Architecture Specialist'],
+    ['Prepare a business budget and cash flow model', 'Business Strategy & Market Intelligence Specialist']
+  ];
+  const roleFailures = roleCases.filter(([task, expected]) => !taskDomainSpecialists(task).includes(expected));
+  results.domainSpecialistRouting = { ok: roleFailures.length === 0, failedCases: roleFailures.map(x => x[0]) };
   const allPassed = Object.values(results).every(x => x.ok);
   artifactSelfTest = { status: allPassed ? 'passed' : 'failed', checkedAt: new Date().toISOString(), formats: results };
   console.log('[ARTIFACT_SELFTEST] ' + artifactSelfTest.status.toUpperCase());
@@ -828,18 +849,7 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
      console.log('[AGENT_TASK] start '+runId);
      const plan = await call('TASK:\n'+task+'\nCreate a concise plan, identify specialist roles, risks, deliverables, and verification criteria.');
      const baseRoles = ['Research and Evidence Specialist','Execution and Technical Specialist','Risk and Quality Specialist'];
-     const domainRoleRules = [
-       { role: 'Legal & Regulatory Research Specialist', pattern: /\b(legal|lawyer|law|contract|litigation|statute|regulation|regulatory|compliance|privacy policy|terms of service|due diligence)\b/i },
-       { role: 'Business Strategy & Market Intelligence Specialist', pattern: /\b(business|startup|market|competitor|go[- ]to[- ]market|strategy|revenue|customer acquisition|growth plan|business model)\b/i },
-       { role: 'Financial Planning & Modelling Specialist', pattern: /\b(finance|financial|budget|cash ?flow|profit|loss|valuation|costing|pricing|investment|financial model)\b/i },
-       { role: 'Software Engineering & Systems Architecture Specialist', pattern: /\b(software|application|app|website|api|backend|frontend|database|code|system design|architecture|debug|deploy)\b/i },
-       { role: 'Education & Learning Design Specialist', pattern: /\b(education|school|student|teacher|curriculum|lesson plan|assessment|training|learning|teaching)\b/i },
-       { role: 'People & HR Operations Specialist', pattern: /\b(hr|human resources|recruit|recruitment|employee|staff|performance management|payroll|workforce)\b/i },
-       { role: 'Cybersecurity & Privacy Specialist', pattern: /\b(cybersecurity|cyber security|penetration test|vulnerability|incident response|threat model|information security|data privacy)\b/i },
-       { role: 'Operations & Project Delivery Specialist', pattern: /\b(operations|process|workflow|project management|logistics|supply chain|implementation plan|service delivery)\b/i }
-     ];
-     // Keep the core team, then add only the three most relevant domain specialists.
-     const domainRoles = domainRoleRules.filter(item => item.pattern.test(task)).slice(0, 3).map(item => item.role);
+     const domainRoles = taskDomainSpecialists(task);
      const selectedRoles = [...baseRoles, ...domainRoles];
      const roleGuidance = {
        'Legal & Regulatory Research Specialist': 'State the relevant jurisdiction. Separate general information from legal advice; never invent statutes, case citations, or current-law verification.',
