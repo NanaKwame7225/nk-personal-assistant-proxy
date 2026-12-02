@@ -569,12 +569,12 @@ async function buildTaskArtifact(format, task, content) {
   let buffer, mimeType, filename;
   if(format==='csv'){
     const table=extractMarkdownTable(content);
-    const rows=table.length?table:[['Content'],...plainLines(content).map(line=>[line.replace(/^#{1,6}\\s*/,'').replace(/^[-*]\\s*/, '')])];
+    const rows=table.length?table:[['Content'],...plainLines(content).map(line=>[line.replace(/^#{1,6}\s*/,'').replace(/^[-*]\s*/, '')])];
     const csv=rows.map(row=>row.map(value=>{
       const cell=String(value??'');
-      return /[",\\r\\n]/.test(cell)?'"'+cell.replace(/"/g,'""')+'"':cell;
-    }).join(',')).join('\\r\\n')+'\\r\\n';
-    buffer=Buffer.from('\\uFEFF'+csv,'utf8'); mimeType='text/csv;charset=utf-8'; filename=stem+'.csv';
+      return /[",\r\n]/.test(cell)?'"'+cell.replace(/"/g,'""')+'"':cell;
+    }).join(',')).join('\r\n')+'\r\n';
+    buffer=Buffer.from('\uFEFF'+csv,'utf8'); mimeType='text/csv;charset=utf-8'; filename=stem+'.csv';
   } else if(format==='xlsx'){
     const wb=new ExcelJS.Workbook(); wb.creator='NanaAI'; wb.created=new Date();
     const ws=wb.addWorksheet('Task Output',{views:[{state:'frozen',ySplit:1}]});
