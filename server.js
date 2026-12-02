@@ -930,6 +930,7 @@ function mcpHttpsPost(target, payload, bearer, sessionId) {
     const headers={'Content-Type':'application/json','Accept':'application/json, text/event-stream','Content-Length':Buffer.byteLength(body)};
     if(bearer)headers.Authorization='Bearer '+bearer;
     if(sessionId)headers['MCP-Session-Id']=sessionId;
+    if(sessionId)headers['MCP-Protocol-Version']='2025-03-26';
     const req=https.request({
       protocol:'https:',hostname:target.host,port:443,path:target.url.pathname+target.url.search,method:'POST',
       servername:target.host,rejectUnauthorized:true,timeout:25000,
@@ -970,6 +971,7 @@ app.post('/v1/extensions/mcp/discover', rateLimit({windowMs:60000,max:12}), asyn
     const endpoint=await validateMcpEndpoint(req.body?.url);
     const bearer=String(req.body?.token||'').trim();
     if(bearer.length>4000)return res.status(400).json({error:{message:'MCP credential is too long.'}});
+    if(Buffer.byteLength(JSON.stringify(args))>65536)return res.status(413).json({error:{message:'MCP tool arguments exceed 64 KB.'}});
     const session=await mcpInitialize(endpoint,bearer);
     const listed=await mcpHttpsPost(endpoint,{jsonrpc:'2.0',id:2,method:'tools/list',params:{}},bearer,session);
     if(!listed.ok||listed.data?.error)return res.status(502).json({error:{message:listed.error||listed.data?.error?.message||'MCP tool discovery failed.'}});
