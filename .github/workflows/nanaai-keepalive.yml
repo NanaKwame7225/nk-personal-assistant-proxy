@@ -2,8 +2,7 @@ name: NanaAI uptime check
 
 on:
   push:
-    paths:
-      - '.github/workflows/nanaai-keepalive.yml'
+    branches: [main]
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
@@ -26,10 +25,13 @@ jobs:
           set -euo pipefail
           response="$(curl --fail --silent --show-error --max-time 25 https://nana-ai-proxy.onrender.com/health)"
           echo "$response"
-          node -e 'const d=JSON.parse(process.argv[1]); if(!d.ok) process.exit(1); console.log("NanaAI health check passed; model:", d.model, "artifact generation:", d.artifactGeneration?.status);' "$response"
+          node -e 'const d=JSON.parse(process.argv[1]); const required=["docx","xlsx","pptx","pdf","csv","intentRouting","domainSpecialistRouting"]; if(!d.ok || d.artifactGeneration?.status!=="passed" || required.some(k=>d.artifactGeneration?.formats?.[k]?.ok!==true)) process.exit(1); console.log("NanaAI health, artifact generation and specialist routing passed; model:", d.model);' "$response"
           auth_status="$(curl --silent --show-error --max-time 25 -o /tmp/auth-check.json -w '%{http_code}' https://nana-ai-proxy.onrender.com/auth/me)"
           test "$auth_status" = "401"
           echo "NanaAI owner-auth boundary passed (HTTP $auth_status without a session)."
+          login_status="$(curl --silent --show-error --max-time 25 -H 'Content-Type: application/json' -X POST -d '{}' -o /tmp/login-check.json -w '%{http_code}' https://nana-ai-proxy.onrender.com/auth/login)"
+          test "$login_status" = "401"
+          echo "NanaAI owner login endpoint is configured and rejects empty credentials (HTTP $login_status)."
           datamind="$(curl --fail --silent --show-error --max-time 25 https://datamind-backend-4pem.onrender.com/health)"
           echo "DataMind health: $datamind"
           pharmiq="$(curl --fail --silent --show-error --max-time 25 https://pharmiq-backend-8zns.onrender.com/health)"
