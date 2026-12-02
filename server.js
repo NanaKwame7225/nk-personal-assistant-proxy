@@ -652,6 +652,15 @@ async function runArtifactSelfTest() {
       console.error('[ARTIFACT_SELFTEST] FAIL ' + format, err);
     }
   }
+  const intentCases = [
+    ['Create a CSV file', 'csv'],
+    ['Generate an Excel spreadsheet', 'xlsx'],
+    ['Create a Word document', 'docx'],
+    ['Prepare a PowerPoint presentation', 'pptx'],
+    ['Export this as PDF', 'pdf']
+  ];
+  const intentFailures = intentCases.filter(([task, expected]) => taskFileFormat(task) !== expected);
+  results.intentRouting = { ok: intentFailures.length === 0, failedCases: intentFailures.map(x => x[0]) };
   const allPassed = Object.values(results).every(x => x.ok);
   artifactSelfTest = { status: allPassed ? 'passed' : 'failed', checkedAt: new Date().toISOString(), formats: results };
   console.log('[ARTIFACT_SELFTEST] ' + artifactSelfTest.status.toUpperCase());
