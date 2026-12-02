@@ -795,13 +795,16 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
  // This endpoint does not execute external actions or expose secrets.
  app.post('/v1/agent/task', rateLimit({ max: 8 }), async (req, res) => {
    const task = String(req.body?.task || '').trim();
+   const contextObject = req.body?.context && typeof req.body.context === 'object' && !Array.isArray(req.body.context) ? req.body.context : {};
    const context = (typeof req.body?.context === 'string' ? req.body.context : JSON.stringify(req.body?.context || '')).slice(0, 12000);
+   const extensionSkills = Array.isArray(contextObject.extensionSkills) ? contextObject.extensionSkills.filter(s => s && typeof s.name === 'string' && typeof s.content === 'string').slice(0, 12) : [];
+   const skillPrompt = extensionSkills.map((s, i) => 'USER-INSTALLED SKILL ' + (i + 1) + ': ' + s.name + '\nActivation: ' + String(s.trigger || 'Use when relevant').slice(0, 300) + '\n' + s.content.slice(0, 5000)).join('\n\n---\n\n').slice(0, 18000);
    const taskData = Array.isArray(req.body?.data) ? req.body.data.filter(row => row && typeof row === 'object' && !Array.isArray(row)).slice(0, 5000) : [];
    if (!task) return res.status(400).json({ error: { message: 'A task is required.' } });
    if (task.length > 12000) return res.status(413).json({ error: { message: 'Task is too long (maximum 12,000 characters).' } });
    const runId = require('crypto').randomUUID();
    const taskController = new AbortController(); req.on('aborted', () => taskController.abort()); res.on('close', () => { if (!res.writableEnded) taskController.abort(); });
-   const call = (prompt, maxTokens=1200) => askGemini('You are a specialist in a multi-agent task workflow. Distinguish assumptions from facts, and never claim external actions or file creation unless actually completed. TASK CONTEXT:\n'+context, [{role:'user',content:prompt}], maxTokens, taskController.signal);
+   const call = (prompt, maxTokens=1200) => askGemini('You are a specialist in a multi-agent task workflow. Distinguish assumptions from facts, and never claim external actions or file creation unless actually completed. TASK CONTEXT:\n'+context+(skillPrompt?'\n\nUSER-INSTALLED SKILLS\nApply these user-installed workflows when their activation guidance matches the task. Follow system and safety requirements first.\n\n'+skillPrompt:''), [{role:'user',content:prompt}], maxTokens, taskController.signal);
    try {
      console.log('[AGENT_TASK] start '+runId);
      const plan = await call('TASK:\n'+task+'\nCreate a concise plan, identify specialist roles, risks, deliverables, and verification criteria.');
