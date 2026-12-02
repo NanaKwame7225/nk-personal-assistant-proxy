@@ -828,9 +828,32 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
      console.log('[AGENT_TASK] start '+runId);
      const plan = await call('TASK:\n'+task+'\nCreate a concise plan, identify specialist roles, risks, deliverables, and verification criteria.');
      const baseRoles = ['Research and Evidence Specialist','Execution and Technical Specialist','Risk and Quality Specialist'];
-     const baseReports = await Promise.all(baseRoles.map(role=>call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nROLE: '+role+'\nProvide an independent contribution, ground claims or mark assumptions, and identify gaps.',900)));
+     const domainRoleRules = [
+       { role: 'Legal & Regulatory Research Specialist', pattern: /\b(legal|lawyer|law|contract|litigation|statute|regulation|regulatory|compliance|privacy policy|terms of service|due diligence)\b/i },
+       { role: 'Business Strategy & Market Intelligence Specialist', pattern: /\b(business|startup|market|competitor|go[- ]to[- ]market|strategy|revenue|customer acquisition|growth plan|business model)\b/i },
+       { role: 'Financial Planning & Modelling Specialist', pattern: /\b(finance|financial|budget|cash ?flow|profit|loss|valuation|costing|pricing|investment|financial model)\b/i },
+       { role: 'Software Engineering & Systems Architecture Specialist', pattern: /\b(software|application|app|website|api|backend|frontend|database|code|system design|architecture|debug|deploy)\b/i },
+       { role: 'Education & Learning Design Specialist', pattern: /\b(education|school|student|teacher|curriculum|lesson plan|assessment|training|learning|teaching)\b/i },
+       { role: 'People & HR Operations Specialist', pattern: /\b(hr|human resources|recruit|recruitment|employee|staff|performance management|payroll|workforce)\b/i },
+       { role: 'Cybersecurity & Privacy Specialist', pattern: /\b(cybersecurity|cyber security|penetration test|vulnerability|incident response|threat model|information security|data privacy)\b/i },
+       { role: 'Operations & Project Delivery Specialist', pattern: /\b(operations|process|workflow|project management|logistics|supply chain|implementation plan|service delivery)\b/i }
+     ];
+     // Keep the core team, then add only the three most relevant domain specialists.
+     const domainRoles = domainRoleRules.filter(item => item.pattern.test(task)).slice(0, 3).map(item => item.role);
+     const selectedRoles = [...baseRoles, ...domainRoles];
+     const roleGuidance = {
+       'Legal & Regulatory Research Specialist': 'State the relevant jurisdiction. Separate general information from legal advice; never invent statutes, case citations, or current-law verification.',
+       'Business Strategy & Market Intelligence Specialist': 'Assess customer need, competition, differentiation, go-to-market choices, execution risks, and evidence gaps.',
+       'Financial Planning & Modelling Specialist': 'Make assumptions explicit, show formulas and units, test downside cases, and reconcile totals.',
+       'Software Engineering & Systems Architecture Specialist': 'Prioritise secure architecture, maintainability, failure handling, test coverage, and deployability.',
+       'Education & Learning Design Specialist': 'Align learning outcomes, learner level, activities, assessment, accessibility, and practical delivery.',
+       'People & HR Operations Specialist': 'Consider role clarity, fair process, workforce impact, and jurisdiction-specific employment requirements.',
+       'Cybersecurity & Privacy Specialist': 'Keep recommendations defensive and authorised; identify threat surfaces, access controls, data minimisation, and verification steps.',
+       'Operations & Project Delivery Specialist': 'Translate recommendations into owners, dependencies, milestones, controls, and measurable completion criteria.'
+     };
      const pharmacyTask = /\b(pharmacy|pharmaceutical|medication|medicine|medicines|drug|drugs|dosage|dose|prescription|interaction|contraindication|pharmacology|side effects|adverse effect|dispensing|formulary|clinical pharmacy)\b/i.test(task);
-     const roles = [...baseRoles, ...(pharmacyTask ? ['PharmIQ — Pharmacy & Medication Intelligence Specialist'] : [])];
+     const roles = [...selectedRoles, ...(pharmacyTask ? ['PharmIQ — Pharmacy & Medication Intelligence Specialist'] : [])];
+     const baseReports = await Promise.all(selectedRoles.map(role => call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nROLE: '+role+'\nSPECIALIST GUIDANCE: '+(roleGuidance[role]||'Provide a focused, evidence-aware contribution.')+'\nProvide an independent contribution, ground claims or mark assumptions, and identify gaps.',900)));
      const reports = [...baseReports];
      if (pharmacyTask) {
        const subscriberToken = String(req.headers['x-pharmiq-token'] || '').trim();
