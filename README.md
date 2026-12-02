@@ -48,3 +48,18 @@ Telegram messages are capped at 4096 characters; long replies are
 automatically split into multiple messages.
 The bot responds to `/start` with a short welcome message and clears that
 chat's history, the same way reopening the website would.
+
+
+## NanaAI Extension Gateway
+
+The owner-authenticated extension API is hosted on the NanaAI Render service.
+
+- `POST /v1/extensions/plugins/request` runs an owner-approved HTTPS API connector request. Supported methods: GET, POST, PUT, PATCH and DELETE. Credentials are sent per request and are not persisted by the service.
+- `POST /v1/extensions/mcp/discover` initializes a remote MCP Streamable HTTP session and lists its tools.
+- `POST /v1/extensions/mcp/call` invokes one selected MCP tool. NanaAI's Extension Studio requires an explicit owner confirmation before sending a call.
+
+All extension routes require the normal NanaAI owner session bearer token. Remote endpoints must use HTTPS on port 443 and resolve to public IPv4 addresses; IP literals, localhost, private/reserved IPv4 ranges, redirects and credentials embedded in URLs are rejected. Requests are pinned to the validated public IPv4 address, TLS certificate validation remains enabled, responses are capped at 1 MB, and request bodies are capped at 64 KB.
+
+The hosted gateway currently supports remote Streamable HTTP MCP servers. Local stdio MCP servers require the separate desktop gateway and are not executed by the Render service. Connector credentials are held in browser memory for the active tab session and are not included in exported extension registries. Use trusted MCP servers only: their tools may read, change or transmit data in connected services.
+
+A lightweight GitHub Actions workflow runs `node --check server.js` on pushes and pull requests.
