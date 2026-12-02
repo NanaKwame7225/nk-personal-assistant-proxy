@@ -971,7 +971,6 @@ app.post('/v1/extensions/mcp/discover', rateLimit({windowMs:60000,max:12}), asyn
     const endpoint=await validateMcpEndpoint(req.body?.url);
     const bearer=String(req.body?.token||'').trim();
     if(bearer.length>4000)return res.status(400).json({error:{message:'MCP credential is too long.'}});
-    if(Buffer.byteLength(JSON.stringify(args))>65536)return res.status(413).json({error:{message:'MCP tool arguments exceed 64 KB.'}});
     const session=await mcpInitialize(endpoint,bearer);
     const listed=await mcpHttpsPost(endpoint,{jsonrpc:'2.0',id:2,method:'tools/list',params:{}},bearer,session);
     if(!listed.ok||listed.data?.error)return res.status(502).json({error:{message:listed.error||listed.data?.error?.message||'MCP tool discovery failed.'}});
@@ -991,6 +990,7 @@ app.post('/v1/extensions/mcp/call', rateLimit({windowMs:60000,max:20}), async(re
     const args=req.body?.arguments&&typeof req.body.arguments==='object'&&!Array.isArray(req.body.arguments)?req.body.arguments:{};
     if(!toolName||toolName.length>120)return res.status(400).json({error:{message:'A valid MCP tool name is required.'}});
     if(bearer.length>4000)return res.status(400).json({error:{message:'MCP credential is too long.'}});
+    if(Buffer.byteLength(JSON.stringify(args))>65536)return res.status(413).json({error:{message:'MCP tool arguments exceed 64 KB.'}});
     const session=await mcpInitialize(endpoint,bearer);
     const called=await mcpHttpsPost(endpoint,{jsonrpc:'2.0',id:3,method:'tools/call',params:{name:toolName,arguments:args}},bearer,session);
     if(!called.ok||called.data?.error)return res.status(502).json({error:{message:called.error||called.data?.error?.message||'MCP tool call failed.'}});
