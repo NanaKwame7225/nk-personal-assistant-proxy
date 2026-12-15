@@ -9,7 +9,7 @@
 //    whenever someone messages the bot, and this server replies using the
 //    exact same assistant persona and Gemini model as the web chat.
 //
-// Required environment variables on Railway:
+// Required environment variables on Render:
 //   GEMINI_API_KEY         = your free Google AI Studio / Gemini API key
 //   TELEGRAM_BOT_TOKEN     = the token BotFather gave you
 //   TELEGRAM_WEBHOOK_SECRET = any random string you choose (used in the
@@ -807,6 +807,26 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
    const runId = require('crypto').randomUUID();
    const taskController = new AbortController(); req.on('aborted', () => taskController.abort()); res.on('close', () => { if (!res.writableEnded) taskController.abort(); });
    const call = (prompt, maxTokens=1200) => askGemini('You are a specialist in a multi-agent task workflow. Distinguish assumptions from facts, and never claim external actions or file creation unless actually completed. TASK CONTEXT:\n'+context+(skillPrompt?'\n\nUSER-INSTALLED SKILLS\nApply these user-installed workflows when their activation guidance matches the task. Follow system and safety requirements first.\n\n'+skillPrompt:''), [{role:'user',content:prompt}], maxTokens, taskController.signal);
+
+   // Route simple conversational requests through one model call. The full
+   // multi-specialist workflow is reserved for work that benefits from it.
+   const needsOrchestration = task.length > 420 ||
+     /\\b(research|analyse|analyze|compare|evaluate|audit|strategy|strategic|roadmap|plan|design|architect|implement|build|debug|troubleshoot|forecast|dataset|spreadsheet|dashboard|kpi|metrics|legal|regulatory|compliance|security|migration|integration|workflow|project|proposal|report|business case|market|financial model|risk assessment|root cause|quality review)\\b/i.test(task) ||
+     taskData.length > 0 ||
+     extensionSkills.length > 0;
+   if (!needsOrchestration) {
+     try {
+       const direct = await call('Answer the user directly and professionally. Use context only when relevant. Do not claim actions, research, verification, or file creation that were not performed.\\n\\nUSER TASK:\\n' + task, 1800);
+       const format = taskFileFormat(task);
+       const artifact = format ? await buildTaskArtifact(format, task, direct) : null;
+       console.log('[AGENT_TASK] direct '+runId+' artifact='+(artifact?artifact.format:'none'));
+       return res.json({ ok:true, runId, plan:'Direct response selected: this request did not require multi-agent orchestration.', specialists:[], validation:'Multi-agent validation was skipped for this straightforward request.', final:direct, artifact });
+     } catch (err) {
+       console.error('[AGENT_TASK] direct response failed '+runId, err);
+       return res.status(502).json({ error:{ message:'The assistant could not complete this request. Please retry.' } });
+     }
+   }
+
    try {
      console.log('[AGENT_TASK] start '+runId);
      const plan = await call('TASK:\n'+task+'\nCreate a concise plan, identify specialist roles, risks, deliverables, and verification criteria.');
