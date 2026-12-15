@@ -811,12 +811,12 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
    // Route simple conversational requests through one model call. The full
    // multi-specialist workflow is reserved for work that benefits from it.
    const needsOrchestration = task.length > 420 ||
-     /\\b(research|analyse|analyze|compare|evaluate|audit|strategy|strategic|roadmap|plan|design|architect|implement|build|debug|troubleshoot|forecast|dataset|spreadsheet|dashboard|kpi|metrics|legal|regulatory|compliance|security|migration|integration|workflow|project|proposal|report|business case|market|financial model|risk assessment|root cause|quality review)\\b/i.test(task) ||
+     /\b(research|analyse|analyze|compare|evaluate|audit|strategy|strategic|roadmap|plan|design|architect|implement|build|debug|troubleshoot|forecast|dataset|spreadsheet|dashboard|kpi|metrics|legal|regulatory|compliance|security|migration|integration|workflow|project|proposal|report|business case|market|financial model|risk assessment|root cause|quality review)\b/i.test(task) ||
      taskData.length > 0 ||
      extensionSkills.length > 0;
    if (!needsOrchestration) {
      try {
-       const direct = await call('Answer the user directly and professionally. Use context only when relevant. Do not claim actions, research, verification, or file creation that were not performed.\\n\\nUSER TASK:\\n' + task, 1800);
+       const direct = await call('Answer the user directly and professionally. Use context only when relevant. Do not claim actions, research, verification, or file creation that were not performed.\n\nUSER TASK:\n' + task, 1800);
        const format = taskFileFormat(task);
        const artifact = format ? await buildTaskArtifact(format, task, direct) : null;
        console.log('[AGENT_TASK] direct '+runId+' artifact='+(artifact?artifact.format:'none'));
