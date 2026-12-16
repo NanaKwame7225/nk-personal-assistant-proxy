@@ -210,3 +210,20 @@ test('client cancellation aborts the in-flight specialist provider request', asy
   }
   assert.match(output, /\[MOCK_UPSTREAM_ABORT_OBSERVED\]/, 'Server did not propagate client cancellation to the provider request');
 });
+
+
+test('agent orchestration never auto-invokes the paused DataMind or PharmIQ integrations', async () => {
+  const response = await request('/v1/agent/task', {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({ task: 'Prepare a data analytics report about medication usage and prescription trends.' })
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.ok(data.execution);
+  assert.deepEqual(data.execution.pausedCapabilities.sort(), ['DataMind', 'PharmIQ']);
+  assert.equal(data.specialists.some(item => /DataMind|PharmIQ/.test(item.role)), false);
+  assert.equal(data.execution.specialistCount, data.specialists.length);
+  assert.ok(data.execution.durationMs >= 0);
+  assert.equal(data.routing.requiresOrchestration, true);
+});
