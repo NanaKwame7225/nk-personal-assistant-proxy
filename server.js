@@ -9,7 +9,7 @@
 //    whenever someone messages the bot, and this server replies using the
 //    exact same assistant persona and Gemini model as the web chat.
 //
-// Required environment variables on Render:
+// Required runtime environment variables:
 //   GEMINI_API_KEY         = your free Google AI Studio / Gemini API key
 //   TELEGRAM_BOT_TOKEN     = the token BotFather gave you
 //   TELEGRAM_WEBHOOK_SECRET = any random string you choose (used in the
@@ -41,7 +41,7 @@ const TELEGRAM_WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim
 const PORT = process.env.PORT || 3000;
 let artifactSelfTest = { status: 'pending', checkedAt: null, formats: {} };
 
-// Trust Render's nearest edge proxy so per-client limits use the real client IP.
+// Trust the configured reverse-proxy hop so per-client limits use the forwarded client IP.
 app.set('trust proxy', 1);
 function rateLimit({ windowMs = 60_000, max = 30 } = {}) {
   // Keep counters scoped to this limiter. A single global IP bucket caused
@@ -99,7 +99,7 @@ Do not expose hidden chain-of-thought. Give concise explanations, evidence, assu
 
 Nana Kwame's professional context should be used only when relevant: Chemical Engineering graduate from KNUST; Head of Academics at OpenLabs Ghana; previously Head Facilitator and Senior Administrator at Novelty Montessori School; earlier QA/QC and quality roles at Lucky Core International, Chocomac Ghana Limited, and Pharmanova Ghana Limited. Relevant experience includes academic and operational leadership, quality assurance, process improvement, curriculum coordination, reporting, data analysis, and project coordination. Do not force this background into unrelated answers, do not speak in his first person unless drafting on his behalf, and do not invent personal details. Never state, estimate, or imply his age or date of birth. Keep private contact details out unless specifically needed for the task.`;
 
-// Log every incoming request so Railway's logs show real traffic for debugging.
+// Log each incoming request path for operational debugging without recording request bodies.
 app.use((req, res, next) => {
   console.log(`[REQUEST] ${req.method} ${req.path}`);
   next();
