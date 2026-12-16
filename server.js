@@ -581,16 +581,18 @@ function normalizeAgentPlan(raw, allowedOwners) {
   const supplied = Array.isArray(parsed && parsed.steps) ? parsed.steps : [];
   const steps = [];
   const seenIds = new Set();
+  const seenOwners = new Set();
   for (const rawStep of supplied.slice(0, 32)) {
     if (!rawStep || typeof rawStep !== 'object' || Array.isArray(rawStep)) continue;
     const ownerRole = String(rawStep.ownerRole || '').trim();
-    if (!allowed.has(ownerRole)) continue;
+    if (!allowed.has(ownerRole) || seenOwners.has(ownerRole)) continue;
     const title = String(rawStep.title || '').trim().slice(0, 140);
     const objective = String(rawStep.objective || rawStep.description || '').trim().slice(0, 1200);
     if (!title || !objective) continue;
     let id = String(rawStep.id || 'step-' + (steps.length + 1)).toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 60);
     if (!id || seenIds.has(id)) id = 'step-' + (steps.length + 1);
     seenIds.add(id);
+    seenOwners.add(ownerRole);
     steps.push({
       id,
       title,
@@ -601,7 +603,7 @@ function normalizeAgentPlan(raw, allowedOwners) {
     });
   }
   for (const ownerRole of allowed) {
-    if (steps.some(step => step.ownerRole === ownerRole)) continue;
+    if (seenOwners.has(ownerRole)) continue;
     steps.push({
       id: 'delegated-' + (steps.length + 1),
       title: ownerRole + ' contribution',
@@ -610,6 +612,7 @@ function normalizeAgentPlan(raw, allowedOwners) {
       dependencies: [],
       acceptanceCriteria: 'A focused contribution is returned or explicitly marked unavailable.'
     });
+    seenOwners.add(ownerRole);
   }
   return {
     summary: String((parsed && parsed.summary) || source || 'A structured plan was created with role-based fallback delegation.').slice(0, 1600),
