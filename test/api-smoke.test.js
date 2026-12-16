@@ -1,0 +1,112 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const port = 43100 + Math.floor(Math.random() * 10000);
+const base = 'http://127.0.0.1:' + port;
+let child;
+let output = '';
+let token = '';
+async function request(route, options = {}) { return fetch(base + route, options); }
+async function waitForServer() {
+  for (let i = 0; i < 80; i++) {
+    if (child.exitCode !== null) throw new Error('NanaAI test server exited early: ' + output);
+    try { const response = await request('/health'); if (response.ok) return; } catch (_) {}
+    await new Promise(resolve => setTimeout(resolve, 125));
+  }
+  throw new Error('NanaAI test server did not become ready: ' + output);
+}
+const auth = () => ({ Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' });
+
+before(async () => {
+  child = spawn(process.execPath, ['--require', path.join(root, 'test/mock-fetch.cjs'), 'server.js'], {
+    cwd: root,
+    env: { ...process.env, PORT: String(port), GEMINI_API_KEY: 'nanaai-test-key',
+      NANAAI_OWNER_PASSWORD: 'nanaai-test-password',
+      NANAAI_SESSION_SECRET: 'nanaai-test-session-secret-that-is-long-enough',
+      ALLOWED_ORIGIN: 'http://localhost' },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  child.stdout.on('data', chunk => { output += chunk.toString(); });
+  child.stderr.on('data', chunk => { output += chunk.toString(); });
+  await waitForServer();
+});
+after(async () => {
+  if (child && child.exitCode === null) {
+    child.kill('SIGTERM');
+    await new Promise(resolve => child.once('exit', resolve));
+  }
+});
+
+test('health endpoint reports readiness and artifact self-test', async () => {
+  let data;
+  for (let i = 0; i < 80; i++) {
+    const response = await request('/health'); data = await response.json();
+    if (data.artifactGeneration?.status !== 'pending') break;
+    await new Promise(resolve => setTimeout(resolve, 125));
+  }
+  assert.equal(data.ok, true);
+  assert.equal(data.provider, 'gemini');
+  assert.equal(data.artifactGeneration.status, 'passed', JSON.stringify(data.artifactGeneration));
+  for (const format of ['docx', 'xlsx', 'pdf', 'pptx', 'csv']) assert.equal(data.artifactGeneration.formats[format].ok, true, format + ' self-test failed');
+});
+
+test('owner authentication rejects anonymous requests and accepts a valid session', async () => {
+  const denied = await request('/auth/me'); assert.equal(denied.status, 401);
+  const login = await request('/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'nanaai-test-password' }) });
+  assert.equal(login.status, 200); const data = await login.json(); assert.ok(data.token); token = data.token;
+  const accepted = await request('/auth/me', { headers: auth() }); assert.equal(accepted.status, 200); assert.equal((await accepted.json()).owner, true);
+});
+
+test('AI health check reaches the mocked model', async () => {
+  const response = await request('/health/ai'); assert.equal(response.status, 200);
+  const data = await response.json(); assert.equal(data.ok, true); assert.ok(data.latencyMs >= 0);
+});
+
+test('non-streaming chat reaches the model and returns assistant content', async () => {
+  const response = await request('/v1/messages', { method: 'POST', headers: auth(), body: JSON.stringify({ messages: [{ role: 'user', content: 'Hello NanaAI' }], max_tokens: 200 }) });
+  assert.equal(response.status, 200); const data = await response.json(); assert.match(data.content[0].text, /Mock Gemini answer/);
+});
+
+test('streaming chat emits content and a terminal event', async () => {
+  const response = await request('/v1/messages', { method: 'POST', headers: auth(), body: JSON.stringify({ stream: true, messages: [{ role: 'user', content: 'Stream a reply' }] }) });
+  assert.equal(response.status, 200); assert.match(response.headers.get('content-type'), /text\/event-stream/);
+  const body = await response.text(); assert.match(body, /Mock streamed answer/); assert.match(body, /\[DONE\]/);
+});
+
+test('simple agent task uses the direct-response path', async () => {
+  const response = await request('/v1/agent/task', { method: 'POST', headers: auth(), body: JSON.stringify({ task: 'What is 2 plus 2?' }) });
+  assert.equal(response.status, 200); const data = await response.json();
+  assert.match(data.plan, /Direct response selected/); assert.equal(data.specialists.length, 0); assert.match(data.final, /Mock Gemini answer/);
+});
+
+test('document task orchestrates and returns a valid Excel artifact', async () => {
+  const response = await request('/v1/agent/task', { method: 'POST', headers: auth(), body: JSON.stringify({ task: 'Create an Excel spreadsheet showing a simple project status table.' }) });
+  assert.equal(response.status, 200); const data = await response.json();
+  assert.ok(data.plan); assert.ok(data.validation); assert.ok(data.specialists.length >= 3);
+  assert.equal(data.artifact.format, 'xlsx');
+  const bytes = Buffer.from(data.artifact.base64, 'base64');
+  assert.equal(bytes.subarray(0, 2).toString(), 'PK'); assert.ok(bytes.length > 100);
+});
+
+test('DataMind connector route returns its upstream result', async () => {
+  const response = await request('/v1/integrations/datamind/chat', { method: 'POST', headers: auth(), body: JSON.stringify({ message: 'Summarise this dataset', data: [{ value: 4 }] }) });
+  assert.equal(response.status, 200); const data = await response.json();
+  assert.equal(data.integration, 'datamind'); assert.equal(data.result.reply, 'Mock DataMind result');
+});
+
+test('PharmIQ subscriber link and chat use the supplied subscriber token', async () => {
+  const linked = await request('/v1/integrations/pharmiq/link', { method: 'POST', headers: auth(), body: JSON.stringify({ token: 'mock-subscriber-token' }) });
+  assert.equal(linked.status, 200); assert.equal((await linked.json()).ok, true);
+  const chat = await request('/v1/integrations/pharmiq/chat', { method: 'POST', headers: { ...auth(), 'X-PharmIQ-Token': 'mock-subscriber-token' }, body: JSON.stringify({ message: 'Explain a medicine interaction' }) });
+  assert.equal(chat.status, 200); const data = await chat.json();
+  assert.equal(data.integration, 'pharmiq'); assert.equal(data.result.reply, 'Mock PharmIQ result');
+});
+
+test('MCP gateway rejects local endpoints before connecting', async () => {
+  const response = await request('/v1/extensions/mcp/discover', { method: 'POST', headers: auth(), body: JSON.stringify({ url: 'http://127.0.0.1:8080/mcp' }) });
+  assert.equal(response.status, 400); const data = await response.json();
+  assert.match(data.error.message, /HTTPS|local|IP-literal/i);
+});
