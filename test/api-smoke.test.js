@@ -174,3 +174,20 @@ test('MCP gateway rejects credential-bearing and non-standard endpoint URLs befo
     assert.equal(response.status, 400, 'Expected endpoint rejection for ' + url);
   }
 });
+
+
+test('concurrent direct chat requests complete within the mocked-provider smoke budget', async () => {
+  const started = Date.now();
+  const responses = await Promise.all(Array.from({ length: 6 }, (_, index) =>
+    request('/v1/messages', {
+      method: 'POST',
+      headers: auth(),
+      body: JSON.stringify({ messages: [{ role: 'user', content: 'Concurrent smoke request ' + index }], max_tokens: 120 })
+    })
+  ));
+  const elapsedMs = Date.now() - started;
+  assert.ok(responses.every(response => response.status === 200), 'All concurrent chat requests should succeed');
+  const bodies = await Promise.all(responses.map(response => response.json()));
+  assert.ok(bodies.every(body => /Mock Gemini answer/.test(body.content?.[0]?.text || '')));
+  assert.ok(elapsedMs < 10000, 'Mocked concurrent requests exceeded the 10-second smoke budget: ' + elapsedMs + 'ms');
+});
