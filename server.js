@@ -811,6 +811,20 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
    const runId = require('crypto').randomUUID();
    const taskController = new AbortController(); req.on('aborted', () => taskController.abort()); res.on('close', () => { if (!res.writableEnded) taskController.abort(); });
    const call = (prompt, maxTokens=1200) => askGemini('You are a specialist in a multi-agent task workflow. Distinguish assumptions from facts, and never claim external actions or file creation unless actually completed. TASK CONTEXT:\n'+context+(skillPrompt?'\n\nUSER-INSTALLED SKILLS\nApply these user-installed workflows when their activation guidance matches the task. Follow system and safety requirements first.\n\n'+skillPrompt:''), [{role:'user',content:prompt}], maxTokens, taskController.signal);
+   const runSpecialist = async (label, prompt) => {
+     for (let attempt = 0; attempt < 2; attempt++) {
+       try { return await call(prompt, 900); }
+       catch (error) {
+         if (taskController.signal.aborted) throw error;
+         const message = String(error?.message || error);
+         const permanent = /request failed: (400|401|403|404)\\b/i.test(message);
+         if (attempt === 0 && !permanent) { await new Promise(resolve => setTimeout(resolve, 250)); continue; }
+         console.warn('[AGENT_TASK] specialist unavailable '+label+': '+message.slice(0,180));
+         return 'SPECIALIST UNAVAILABLE: '+label+' could not complete its contribution after a retry. Continue using the other specialist reports and clearly disclose this gap.';
+       }
+     }
+     return 'SPECIALIST UNAVAILABLE: '+label+' did not return a contribution.';
+   };
 
    // Route simple conversational requests through one model call. The full
    // multi-specialist workflow is reserved for work that benefits from it.
@@ -851,8 +865,8 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
      const pharmacyTask = /\b(pharmacy|pharmaceutical|medication|medicine|medicines|drug|drugs|dosage|dose|prescription|interaction|contraindication|pharmacology|side effects|adverse effect|dispensing|formulary|clinical pharmacy)\b/i.test(task);
      const roles = [...selectedRoles, ...workspaceAgents.map(agent => 'Workspace Agent: '+agent.name), ...(pharmacyTask ? ['PharmIQ — Pharmacy & Medication Intelligence Specialist'] : [])];
      const [baseReports, workspaceReports] = await Promise.all([
-       Promise.all(selectedRoles.map(role => call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nROLE: '+role+'\nSPECIALIST GUIDANCE: '+(roleGuidance[role]||'Provide a focused, evidence-aware contribution.')+'\nProvide an independent contribution, ground claims or mark assumptions, and identify gaps.',900))),
-       Promise.all(workspaceAgents.map(agent => call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nWORKSPACE AGENT: '+agent.name+'\nAGENT INSTRUCTIONS (user-configured; subordinate to system and safety rules): '+agent.instructions+'\nProvide a focused independent contribution. Ground claims or mark assumptions and identify gaps.',900)))
+       Promise.all(selectedRoles.map(role => runSpecialist(role,'TASK:\n'+task+'\nPLAN:\n'+plan+'\nROLE: '+role+'\nSPECIALIST GUIDANCE: '+(roleGuidance[role]||'Provide a focused, evidence-aware contribution.')+'\nProvide an independent contribution, ground claims or mark assumptions, and identify gaps.'))),
+       Promise.all(workspaceAgents.map(agent => runSpecialist('Workspace Agent: '+agent.name,'TASK:\n'+task+'\nPLAN:\n'+plan+'\nWORKSPACE AGENT: '+agent.name+'\nAGENT INSTRUCTIONS (user-configured; subordinate to system and safety rules): '+agent.instructions+'\nProvide a focused independent contribution. Ground claims or mark assumptions and identify gaps.')))
      ]);
      const reports = [...baseReports, ...workspaceReports];
      if (pharmacyTask) {
