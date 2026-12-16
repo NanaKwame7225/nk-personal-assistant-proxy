@@ -9,7 +9,7 @@ function classifyTask(input = {}) {
   if (COMPLEX_TASK.test(task)) reasons.push('complex-intent');
   if (input.hasData) reasons.push('structured-data');
   if (input.hasSkills) reasons.push('installed-skills');
-  const agentCount = Math.max(0, Math.min(8, Number(input.workspaceAgentCount) || 0));
+  const agentCount = Math.max(0, Math.min(16, Number(input.workspaceAgentCount) || 0));
   if (agentCount) reasons.push('workspace-agent-match');
   return {
     intent: reasons.length ? 'orchestrated-task' : 'direct-response',
