@@ -1,6 +1,6 @@
 'use strict';
 
-const COMPLEX_TASK = /\\b(research|analyse|analyze|compare|evaluate|audit|strategy|strategic|roadmap|plan|design|architect|implement|build|debug|troubleshoot|forecast|dataset|spreadsheet|dashboard|kpi|metrics|legal|regulatory|compliance|security|migration|integration|workflow|project|proposal|report|business case|market|financial model|risk assessment|root cause|quality review)\\b/i;
+const COMPLEX_TASK = /\b(research|analyse|analyze|compare|evaluate|audit|strategy|strategic|roadmap|plan|design|architect|implement|build|debug|troubleshoot|forecast|dataset|spreadsheet|dashboard|kpi|metrics|legal|regulatory|compliance|security|migration|integration|workflow|project|proposal|report|business case|market|financial model|risk assessment|root cause|quality review)\b/i;
 
 function classifyTask(input = {}) {
   const task = String(input.task || '').trim();
