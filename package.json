@@ -9,7 +9,7 @@
     "test:syntax": "node --check server.js",
     "test": "npm run test:syntax && node --test test/*.test.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22" },
   "dependencies": {
     "express": "^4.19.2",
     "cors": "^2.8.5",
