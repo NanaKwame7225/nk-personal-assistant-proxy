@@ -831,7 +831,7 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
 // ---------- Multi-specialist task orchestration ----------
  // Text-only orchestration: plan, specialist perspectives, validation, synthesis.
  // This endpoint does not execute external actions or expose secrets.
- app.post('/v1/agent/task', rateLimit({ max: 8 }), async (req, res) => {
+ app.post('/v1/agent/task', rateLimit({ max: 20 }), async (req, res) => {
    const task = String(req.body?.task || '').trim();
    const contextObject = req.body?.context && typeof req.body.context === 'object' && !Array.isArray(req.body.context) ? req.body.context : {};
    const context = (typeof req.body?.context === 'string' ? req.body.context : JSON.stringify(req.body?.context || '')).slice(0, 12000);
@@ -884,11 +884,11 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
      workspaceAgentCount: workspaceAgents.length
    });
    const needsOrchestration = routing.requiresOrchestration;
-   const researchRequested = /\\b(research|latest|current|up[- ]to[- ]date|recent|sources|citations|literature review|market analysis|competitor analysis|benchmark|news)\\b/i.test(task);
+   const researchRequested = /\b(research|latest|current|up[- ]to[- ]date|recent|sources|citations|literature review|market analysis|competitor analysis|benchmark|news)\b/i.test(task);
    if (needsOrchestration && researchRequested) {
      try {
        researchResult = await askGeminiResearch(task, taskController.signal);
-       researchEvidence = researchResult.answer + (researchResult.sources.length ? '\\n\\nGROUNDED SOURCES:\\n' + researchResult.sources.map((source, index) => '['+(index+1)+'] '+source.title+' — '+source.url).join('\\n') : '\\n\\nNo source URLs were returned in grounding metadata; do not claim externally verified citations.');
+       researchEvidence = researchResult.answer + (researchResult.sources.length ? '\n\nGROUNDED SOURCES:\n' + researchResult.sources.map((source, index) => '['+(index+1)+'] '+source.title+' — '+source.url).join('\n') : '\n\nNo source URLs were returned in grounding metadata; do not claim externally verified citations.');
      } catch (researchError) {
        if (taskController.signal.aborted) throw researchError;
        researchUnavailable = true;
