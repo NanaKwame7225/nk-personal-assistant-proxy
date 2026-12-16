@@ -5,6 +5,14 @@ global.fetch = async (input, init = {}) => {
   const url = String(input);
   if (url.includes('generativelanguage.googleapis.com')) {
     const requestBody = String(init.body || '');
+    if (requestBody.includes('"google_search"')) {
+      return Response.json({
+        candidates: [{
+          content: { parts: [{ text: 'Grounded mock research summary with source reference [1].' }] },
+          groundingMetadata: { groundingChunks: [{ web: { uri: 'https://research.example/source', title: 'Mock authoritative research source' } }] }
+        }]
+      });
+    }
     if (requestBody.includes('NANA_TEST_ABORT_ME') && requestBody.includes('ROLE: Research and Evidence Specialist')) {
       return new Promise((resolve, reject) => {
         const signal = init.signal;
