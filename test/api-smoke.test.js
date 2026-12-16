@@ -117,6 +117,45 @@ test('configured workspace agent is selected and returned by the task orchestrat
   assert.ok(data.specialists.length >= 4);
 });
 
+test('research-intent tasks use Google Search grounding and return source references', async () => {
+  const response = await request('/v1/agent/task', {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({ task: 'Research the latest developments in responsible AI and cite authoritative sources.' })
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.research.grounded, true);
+  assert.equal(data.research.sources.length, 1);
+  assert.equal(data.research.sources[0].url, 'https://research.example/source');
+  assert.equal(data.execution.researchSourceCount, 1);
+});
+
+test('all eight enabled department agents contribute to a company-wide orchestrated task', async () => {
+  const workspaceAgents = Array.from({ length: 8 }, (_, index) => ({
+    id: 'department-' + index,
+    name: 'Department Agent ' + index,
+    instructions: 'Provide a focused department contribution and identify assumptions.',
+    keywords: ['company-wide review', 'enterprise plan'],
+    enabled: true
+  }));
+  const response = await request('/v1/agent/task', {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({
+      task: 'Prepare an enterprise plan and company-wide review.',
+      context: { workspaceAgents }
+    })
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.execution.selectedWorkspaceAgents.length, 8);
+  assert.equal(data.specialists.filter(item => item.role.startsWith('Workspace Agent: ')).length, 8);
+  assert.deepEqual(data.execution.selectedWorkspaceAgents, workspaceAgents.map(agent => agent.name));
+  assert.equal(data.execution.specialistConcurrency, 6);
+  assert.equal(data.specialists.filter(item => item.role.startsWith('Workspace Agent: ')).every(item => ['completed', 'unavailable'].includes(item.status)), true);
+});
+
 test('DataMind connector route returns its upstream result', async () => {
   const response = await request('/v1/integrations/datamind/chat', { method: 'POST', headers: auth(), body: JSON.stringify({ message: 'Summarise this dataset', data: [{ value: 4 }] }) });
   assert.equal(response.status, 200); const data = await response.json();

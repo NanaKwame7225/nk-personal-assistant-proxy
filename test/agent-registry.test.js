@@ -47,16 +47,31 @@ test('ranks more relevant agents first using specific and repeated keyword match
 });
 
 test('caps configured and selected workspace agents', () => {
-  const definitions = Array.from({ length: 12 }, (_, i) => ({
+  const definitions = Array.from({ length: 20 }, (_, i) => ({
     id: 'agent-' + i, name: 'Agent ' + i, instructions: 'Handle domain ' + i, keywords: ['domain' + i]
   }));
   const normalized = normalizeWorkspaceAgents(definitions);
-  assert.equal(normalized.length, 8);
+  assert.equal(normalized.length, 16);
   const selected = selectWorkspaceAgents(definitions.map(x => x.keywords[0]).join(' '), normalized);
-  assert.equal(selected.length, 4);
+  assert.equal(selected.length, 16);
 });
 
 test('rejects non-array registry input and empty task input', () => {
   assert.deepEqual(normalizeWorkspaceAgents({ name: 'bad' }), []);
   assert.deepEqual(selectWorkspaceAgents('   ', [{ name: 'Agent', keywords: ['task'] }]), []);
+});
+
+
+test('runs every enabled matching department agent instead of silently dropping agents after four', () => {
+  const definitions = Array.from({ length: 8 }, (_, i) => ({
+    id: 'department-' + i,
+    name: 'Department Agent ' + i,
+    instructions: 'Contribute specialist expertise for company-wide work.',
+    keywords: ['company-wide review', 'enterprise plan']
+  }));
+  const normalized = normalizeWorkspaceAgents(definitions);
+  const selected = selectWorkspaceAgents('Prepare an enterprise plan and company-wide review.', normalized);
+  assert.equal(normalized.length, 8);
+  assert.equal(selected.length, 8);
+  assert.deepEqual(selected.map(agent => agent.id), definitions.map(agent => agent.id));
 });

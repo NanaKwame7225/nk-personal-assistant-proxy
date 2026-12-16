@@ -1,7 +1,7 @@
 'use strict';
 
-const MAX_WORKSPACE_AGENTS = 8;
-const MAX_SELECTED_WORKSPACE_AGENTS = 4;
+const MAX_WORKSPACE_AGENTS = 16;
+const MAX_SELECTED_WORKSPACE_AGENTS = 16;
 const MAX_INSTRUCTIONS = 4000;
 
 function normalizeWorkspaceAgents(input) {

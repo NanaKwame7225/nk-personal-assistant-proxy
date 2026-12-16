@@ -24,5 +24,12 @@ test('returns bounded routing metadata with stable reason labels', () => {
   const result = classifyTask({ task: 'Build a KPI dashboard', hasData: true, hasSkills: true, workspaceAgentCount: 50 });
   assert.equal(result.intent, 'orchestrated-task');
   assert.deepEqual(result.reasons, ['complex-intent', 'structured-data', 'installed-skills', 'workspace-agent-match']);
-  assert.equal(result.workspaceAgentCount, 8);
+  assert.equal(result.workspaceAgentCount, 16);
+});
+
+
+test('preserves the full supported active workspace agent count', () => {
+  const result = classifyTask({ task: 'Prepare an executive update', workspaceAgentCount: 16 });
+  assert.equal(result.workspaceAgentCount, 16);
+  assert.equal(result.reasons.includes('workspace-agent-match'), true);
 });
