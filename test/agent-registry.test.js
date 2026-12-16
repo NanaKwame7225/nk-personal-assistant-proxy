@@ -1,0 +1,42 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { normalizeWorkspaceAgents, selectWorkspaceAgents } = require('../agent-registry');
+
+test('normalizes valid workspace agent definitions and rejects unsafe or incomplete entries', () => {
+  const agents = normalizeWorkspaceAgents([
+    { id: 'finance', name: 'Finance Lead', instructions: 'Review budgets and financial models.', keywords: ['budget', 'forecast'] },
+    { id: 'bad name', name: 'Invalid ID', instructions: 'Nope', keywords: ['invalid'] },
+    { id: 'missing-keywords', name: 'No trigger', instructions: 'No automatic trigger', keywords: [] },
+    { id: 'disabled', name: 'Disabled', instructions: 'Do not use', keywords: ['never'], enabled: false },
+    { id: 'finance', name: 'Duplicate', instructions: 'Duplicate id', keywords: ['budget'] }
+  ]);
+  assert.equal(agents.length, 1);
+  assert.equal(agents[0].id, 'finance');
+  assert.deepEqual(agents[0].keywords, ['budget', 'forecast']);
+});
+
+test('selects only agents whose configured keywords match the task', () => {
+  const agents = normalizeWorkspaceAgents([
+    { name: 'Finance Lead', instructions: 'Check financial assumptions.', keywords: ['budget', 'forecast'] },
+    { name: 'Academic Lead', instructions: 'Review learning design.', keywords: ['curriculum', 'lesson plan'] }
+  ]);
+  assert.deepEqual(selectWorkspaceAgents('Prepare a budget and forecast.', agents).map(a => a.name), ['Finance Lead']);
+  assert.deepEqual(selectWorkspaceAgents('Write a curriculum and lesson plan.', agents).map(a => a.name), ['Academic Lead']);
+  assert.deepEqual(selectWorkspaceAgents('Tell me a joke.', agents), []);
+});
+
+test('caps configured and selected workspace agents', () => {
+  const definitions = Array.from({ length: 12 }, (_, i) => ({
+    id: 'agent-' + i, name: 'Agent ' + i, instructions: 'Handle domain ' + i, keywords: ['domain' + i]
+  }));
+  const normalized = normalizeWorkspaceAgents(definitions);
+  assert.equal(normalized.length, 8);
+  const selected = selectWorkspaceAgents(definitions.map(x => x.keywords[0]).join(' '), normalized);
+  assert.equal(selected.length, 4);
+});
+
+test('rejects non-array registry input', () => {
+  assert.deepEqual(normalizeWorkspaceAgents({ name: 'bad' }), []);
+});
