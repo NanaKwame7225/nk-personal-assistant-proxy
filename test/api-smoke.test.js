@@ -91,6 +91,29 @@ test('document task orchestrates and returns a valid Excel artifact', async () =
   assert.equal(bytes.subarray(0, 2).toString(), 'PK'); assert.ok(bytes.length > 100);
 });
 
+test('configured workspace agent is selected and returned by the task orchestrator', async () => {
+  const response = await request('/v1/agent/task', {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({
+      task: 'Please review payroll records and prepare an exception report.',
+      context: {
+        workspaceAgents: [{
+          id: 'payroll-manager',
+          name: 'Payroll Manager',
+          instructions: 'Reconcile payroll totals and identify missing or unusual entries.',
+          keywords: ['payroll'],
+          enabled: true
+        }]
+      }
+    })
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.ok(data.specialists.some(item => item.role === 'Workspace Agent: Payroll Manager'));
+  assert.ok(data.specialists.length >= 4);
+});
+
 test('DataMind connector route returns its upstream result', async () => {
   const response = await request('/v1/integrations/datamind/chat', { method: 'POST', headers: auth(), body: JSON.stringify({ message: 'Summarise this dataset', data: [{ value: 4 }] }) });
   assert.equal(response.status, 200); const data = await response.json();
