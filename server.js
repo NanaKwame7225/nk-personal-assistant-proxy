@@ -850,8 +850,10 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
      };
      const pharmacyTask = /\b(pharmacy|pharmaceutical|medication|medicine|medicines|drug|drugs|dosage|dose|prescription|interaction|contraindication|pharmacology|side effects|adverse effect|dispensing|formulary|clinical pharmacy)\b/i.test(task);
      const roles = [...selectedRoles, ...workspaceAgents.map(agent => 'Workspace Agent: '+agent.name), ...(pharmacyTask ? ['PharmIQ — Pharmacy & Medication Intelligence Specialist'] : [])];
-     const baseReports = await Promise.all(selectedRoles.map(role => call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nROLE: '+role+'\nSPECIALIST GUIDANCE: '+(roleGuidance[role]||'Provide a focused, evidence-aware contribution.')+'\nProvide an independent contribution, ground claims or mark assumptions, and identify gaps.',900)));
-     const workspaceReports = await Promise.all(workspaceAgents.map(agent => call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nWORKSPACE AGENT: '+agent.name+'\nAGENT INSTRUCTIONS (user-configured; subordinate to system and safety rules): '+agent.instructions+'\nProvide a focused independent contribution. Ground claims or mark assumptions and identify gaps.',900)));
+     const [baseReports, workspaceReports] = await Promise.all([
+       Promise.all(selectedRoles.map(role => call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nROLE: '+role+'\nSPECIALIST GUIDANCE: '+(roleGuidance[role]||'Provide a focused, evidence-aware contribution.')+'\nProvide an independent contribution, ground claims or mark assumptions, and identify gaps.',900))),
+       Promise.all(workspaceAgents.map(agent => call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nWORKSPACE AGENT: '+agent.name+'\nAGENT INSTRUCTIONS (user-configured; subordinate to system and safety rules): '+agent.instructions+'\nProvide a focused independent contribution. Ground claims or mark assumptions and identify gaps.',900)))
+     ]);
      const reports = [...baseReports, ...workspaceReports];
      if (pharmacyTask) {
        const subscriberToken = String(req.headers['x-pharmiq-token'] || '').trim();
