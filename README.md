@@ -50,7 +50,7 @@ Never commit real values, paste credentials into issue reports, or place secrets
 
 ## Agent workforce
 
-The runtime accepts up to 16 enabled workspace-agent definitions per task context. Each definition must include a unique ID, name, instructions and at least one trigger keyword. Whole-phrase matching ranks relevant agents; all matching agents within the configured capacity are selected and run concurrently. The frontend provisions eight core department agents by default and supports up to eight additional custom agents.
+The runtime accepts up to 16 enabled workspace-agent definitions per task context. Each definition must include a unique ID, name, instructions and at least one trigger keyword. Whole-phrase matching ranks relevant agents; all matching agents within the configured capacity are selected and run concurrently. The frontend provisions eight core department agents by default and supports up to eight additional custom agents. For complex tasks, the runtime requests a structured JSON delegation plan, validates each owner against the selected specialist roster, assigns one independently executable subtask to every selected specialist, and supplies the shared task context. Missing or invalid assignments receive a safe role-specific fallback. Specialist work runs with a six-call concurrency ceiling; responses include delegated steps, assigned work, acceptance criteria and per-agent completion status.
 
 Built-in domain specialists are selected by task relevance. Simple conversational prompts continue to use the direct-response path to avoid unnecessary model calls. Failed specialist contributions are reported as unavailable rather than represented as successful.
 
