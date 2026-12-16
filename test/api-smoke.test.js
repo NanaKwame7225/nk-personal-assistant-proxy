@@ -117,6 +117,21 @@ test('configured workspace agent is selected and returned by the task orchestrat
   assert.ok(data.specialists.length >= 4);
 });
 
+test('research-intent tasks use Google Search grounding and return source references', async () => {
+  const response = await request('/v1/agent/task', {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({ task: 'Research the latest developments in responsible AI and cite authoritative sources.' })
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.research.grounded, true);
+  assert.equal(data.research.sources.length, 1);
+  assert.equal(data.research.sources[0].url, 'https://research.example/source');
+  assert.equal(data.execution.researchSourceCount, 1);
+  assert.match(output, /google_search/);
+});
+
 test('all eight enabled department agents contribute to a company-wide orchestrated task', async () => {
   const workspaceAgents = Array.from({ length: 8 }, (_, index) => ({
     id: 'department-' + index,
