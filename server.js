@@ -817,7 +817,7 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
        catch (error) {
          if (taskController.signal.aborted) throw error;
          const message = String(error?.message || error);
-         const permanent = /request failed: (400|401|403|404)\\b/i.test(message);
+         const permanent = /request failed: (400|401|403|404)\b/i.test(message);
          if (attempt === 0 && !permanent) { await new Promise(resolve => setTimeout(resolve, 250)); continue; }
          console.warn('[AGENT_TASK] specialist unavailable '+label+': '+message.slice(0,180));
          return 'SPECIALIST UNAVAILABLE: '+label+' could not complete its contribution after a retry. Continue using the other specialist reports and clearly disclose this gap.';
