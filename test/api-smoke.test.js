@@ -157,6 +157,20 @@ test('research-intent tasks use Google Search grounding and return source refere
   assert.equal(data.execution.researchSourceCount, 1);
 });
 
+test('research without grounding sources is never labelled as verified', async () => {
+  const response = await request('/v1/agent/task', {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({ task: 'Research the latest developments in NANA_TEST_NO_GROUNDING.' })
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.research.grounded, false);
+  assert.equal(data.research.unavailable, false);
+  assert.equal(data.research.sources.length, 0);
+  assert.equal(data.execution.researchSourceCount, 0);
+});
+
 test('all eight enabled department agents contribute to a company-wide orchestrated task', async () => {
   const workspaceAgents = Array.from({ length: 8 }, (_, index) => ({
     id: 'department-' + index,
