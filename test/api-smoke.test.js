@@ -60,6 +60,11 @@ test('owner authentication rejects anonymous requests and accepts a valid sessio
   const accepted = await request('/auth/me', { headers: auth() }); assert.equal(accepted.status, 200); assert.equal((await accepted.json()).owner, true);
 });
 
+test('AI health check reaches the mocked model', async () => {
+  const response = await request('/health/ai'); assert.equal(response.status, 200);
+  const data = await response.json(); assert.equal(data.ok, true); assert.ok(data.latencyMs >= 0);
+});
+
 test('non-streaming chat reaches the model and returns assistant content', async () => {
   const response = await request('/v1/messages', { method: 'POST', headers: auth(), body: JSON.stringify({ messages: [{ role: 'user', content: 'Hello NanaAI' }], max_tokens: 200 }) });
   assert.equal(response.status, 200); const data = await response.json(); assert.match(data.content[0].text, /Mock Gemini answer/);
@@ -86,10 +91,18 @@ test('document task orchestrates and returns a valid Excel artifact', async () =
   assert.equal(bytes.subarray(0, 2).toString(), 'PK'); assert.ok(bytes.length > 100);
 });
 
-test('DataMind connector route returns a structured result', async () => {
+test('DataMind connector route returns its upstream result', async () => {
   const response = await request('/v1/integrations/datamind/chat', { method: 'POST', headers: auth(), body: JSON.stringify({ message: 'Summarise this dataset', data: [{ value: 4 }] }) });
   assert.equal(response.status, 200); const data = await response.json();
   assert.equal(data.integration, 'datamind'); assert.equal(data.result.reply, 'Mock DataMind result');
+});
+
+test('PharmIQ subscriber link and chat use the supplied subscriber token', async () => {
+  const linked = await request('/v1/integrations/pharmiq/link', { method: 'POST', headers: auth(), body: JSON.stringify({ token: 'mock-subscriber-token' }) });
+  assert.equal(linked.status, 200); assert.equal((await linked.json()).ok, true);
+  const chat = await request('/v1/integrations/pharmiq/chat', { method: 'POST', headers: { ...auth(), 'X-PharmIQ-Token': 'mock-subscriber-token' }, body: JSON.stringify({ message: 'Explain a medicine interaction' }) });
+  assert.equal(chat.status, 200); const data = await chat.json();
+  assert.equal(data.integration, 'pharmiq'); assert.equal(data.result.reply, 'Mock PharmIQ result');
 });
 
 test('MCP gateway rejects local endpoints before connecting', async () => {
