@@ -27,6 +27,25 @@ test('selects only agents whose configured keywords match the task', () => {
   assert.deepEqual(selectWorkspaceAgents('Tell me a joke.', agents), []);
 });
 
+test('uses whole phrase boundaries so short keywords do not match inside other words', () => {
+  const agents = normalizeWorkspaceAgents([
+    { name: 'HR Operations', instructions: 'Support people operations.', keywords: ['hr'] },
+    { name: 'Engineering', instructions: 'Build software.', keywords: ['engineering'] }
+  ]);
+  assert.deepEqual(selectWorkspaceAgents('Please review three engineering options.', agents).map(a => a.name), ['Engineering']);
+  assert.deepEqual(selectWorkspaceAgents('Prepare the HR staffing report.', agents).map(a => a.name), ['HR Operations']);
+});
+
+test('ranks more relevant agents first using specific and repeated keyword matches', () => {
+  const agents = normalizeWorkspaceAgents([
+    { name: 'General Finance', instructions: 'Review budgets.', keywords: ['budget'] },
+    { name: 'Cashflow Specialist', instructions: 'Review cash flow forecasts.', keywords: ['cash flow forecast'] },
+    { name: 'Forecast Specialist', instructions: 'Review forecasts.', keywords: ['forecast'] }
+  ]);
+  const selected = selectWorkspaceAgents('Build a cash-flow forecast and budget forecast.', agents);
+  assert.deepEqual(selected.map(a => a.name), ['Cashflow Specialist', 'Forecast Specialist', 'General Finance']);
+});
+
 test('caps configured and selected workspace agents', () => {
   const definitions = Array.from({ length: 12 }, (_, i) => ({
     id: 'agent-' + i, name: 'Agent ' + i, instructions: 'Handle domain ' + i, keywords: ['domain' + i]
@@ -37,6 +56,7 @@ test('caps configured and selected workspace agents', () => {
   assert.equal(selected.length, 4);
 });
 
-test('rejects non-array registry input', () => {
+test('rejects non-array registry input and empty task input', () => {
   assert.deepEqual(normalizeWorkspaceAgents({ name: 'bad' }), []);
+  assert.deepEqual(selectWorkspaceAgents('   ', [{ name: 'Agent', keywords: ['task'] }]), []);
 });
