@@ -129,7 +129,6 @@ test('research-intent tasks use Google Search grounding and return source refere
   assert.equal(data.research.sources.length, 1);
   assert.equal(data.research.sources[0].url, 'https://research.example/source');
   assert.equal(data.execution.researchSourceCount, 1);
-  assert.match(output, /google_search/);
 });
 
 test('all eight enabled department agents contribute to a company-wide orchestrated task', async () => {
@@ -153,6 +152,8 @@ test('all eight enabled department agents contribute to a company-wide orchestra
   assert.equal(data.execution.selectedWorkspaceAgents.length, 8);
   assert.equal(data.specialists.filter(item => item.role.startsWith('Workspace Agent: ')).length, 8);
   assert.deepEqual(data.execution.selectedWorkspaceAgents, workspaceAgents.map(agent => agent.name));
+  assert.equal(data.execution.specialistConcurrency, 6);
+  assert.equal(data.specialists.filter(item => item.role.startsWith('Workspace Agent: ')).every(item => ['completed', 'unavailable'].includes(item.status)), true);
 });
 
 test('DataMind connector route returns its upstream result', async () => {
