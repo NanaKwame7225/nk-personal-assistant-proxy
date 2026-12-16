@@ -117,6 +117,32 @@ test('configured workspace agent is selected and returned by the task orchestrat
   assert.ok(data.specialists.length >= 4);
 });
 
+test('structured plans delegate a subtask to every selected specialist', async () => {
+  const workspaceAgents = Array.from({ length: 8 }, (_, index) => ({
+    id: 'delegation-' + index,
+    name: 'Department Agent ' + index,
+    instructions: 'Contribute focused expertise for company-wide planning.',
+    keywords: ['company-wide review', 'enterprise plan'],
+    enabled: true
+  }));
+  const response = await request('/v1/agent/task', {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({
+      task: 'Prepare an enterprise plan and company-wide review for NANA_TEST_STRUCTURED_PLAN.',
+      context: { workspaceAgents }
+    })
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.execution.selectedWorkspaceAgents.length, 8);
+  assert.equal(data.execution.delegatedSubtaskCount, data.specialists.length);
+  assert.equal(data.planSteps.length, data.specialists.length);
+  assert.ok(data.planSteps.some(step => step.id === 'evidence-step'));
+  assert.ok(data.specialists.every(item => item.assignedSubtasks.length > 0), 'Every specialist must receive at least one assigned subtask.');
+  assert.equal(data.specialists.length, 11);
+});
+
 test('research-intent tasks use Google Search grounding and return source references', async () => {
   const response = await request('/v1/agent/task', {
     method: 'POST',
