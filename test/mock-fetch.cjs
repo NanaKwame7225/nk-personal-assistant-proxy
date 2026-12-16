@@ -5,6 +5,18 @@ global.fetch = async (input, init = {}) => {
   const url = String(input);
   if (url.includes('generativelanguage.googleapis.com')) {
     const requestBody = String(init.body || '');
+    if (requestBody.includes('NANA_TEST_STRUCTURED_PLAN') && requestBody.includes('Create a structured execution plan as valid JSON only')) {
+      return Response.json({
+        candidates: [{
+          content: { parts: [{ text: JSON.stringify({
+            summary: 'Structured delegation plan accepted.',
+            steps: [{ id: 'evidence-step', title: 'Verify core evidence', ownerRole: 'Research and Evidence Specialist', objective: 'Identify the evidence required and distinguish verified facts from assumptions.', dependencies: [], acceptanceCriteria: 'Evidence gaps and assumptions are listed.' }],
+            risks: ['Evidence may be incomplete.'],
+            deliverables: ['Evidence summary']
+          }) }] }
+        }]
+      });
+    }
     if (requestBody.includes('"google_search"')) {
       return Response.json({
         candidates: [{
