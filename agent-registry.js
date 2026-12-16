@@ -24,15 +24,45 @@ function normalizeWorkspaceAgents(input) {
   return normalized;
 }
 
+// Match whole normalized phrases, not arbitrary substrings. This prevents
+// short triggers (for example "hr") from firing inside unrelated words.
+function tokenize(value) {
+  return String(value || '').toLowerCase().match(/[a-z0-9]+/g) || [];
+}
+
+function phraseMatchCount(taskTokens, keyword) {
+  const phraseTokens = tokenize(keyword);
+  if (!phraseTokens.length || phraseTokens.length > taskTokens.length) return 0;
+  let count = 0;
+  for (let start = 0; start <= taskTokens.length - phraseTokens.length; start += 1) {
+    if (phraseTokens.every((token, offset) => taskTokens[start + offset] === token)) count += 1;
+  }
+  return count;
+}
+
+function scoreWorkspaceAgent(taskTokens, agent) {
+  let score = 0;
+  let matchedKeywords = 0;
+  for (const keyword of Array.isArray(agent.keywords) ? agent.keywords : []) {
+    const matches = phraseMatchCount(taskTokens, keyword);
+    if (!matches) continue;
+    matchedKeywords += 1;
+    // Prefer specific multi-word triggers; repeated mentions add a small,
+    // bounded signal without allowing one keyword to dominate routing.
+    score += Math.min(3, matches) * (1 + Math.min(3, tokenize(keyword).length - 1));
+  }
+  return { score, matchedKeywords };
+}
+
 function selectWorkspaceAgents(task, agents) {
-  const text = String(task || '').toLowerCase();
-  if (!text) return [];
+  const taskTokens = tokenize(task);
+  if (!taskTokens.length) return [];
   return (Array.isArray(agents) ? agents : [])
-    .filter(agent => agent && Array.isArray(agent.keywords) && agent.keywords.some(keyword => {
-      const term = String(keyword || '').toLowerCase();
-      return term && text.includes(term);
-    }))
-    .slice(0, MAX_SELECTED_WORKSPACE_AGENTS);
+    .map((agent, index) => ({ agent, index, ...scoreWorkspaceAgent(taskTokens, agent || {}) }))
+    .filter(item => item.score > 0 && item.matchedKeywords > 0)
+    .sort((a, b) => b.score - a.score || b.matchedKeywords - a.matchedKeywords || a.index - b.index)
+    .slice(0, MAX_SELECTED_WORKSPACE_AGENTS)
+    .map(item => item.agent);
 }
 
 module.exports = { normalizeWorkspaceAgents, selectWorkspaceAgents };
