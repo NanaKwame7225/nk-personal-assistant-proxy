@@ -5,7 +5,7 @@ global.fetch = async (input, init = {}) => {
   const url = String(input);
   if (url.includes('generativelanguage.googleapis.com')) {
     const requestBody = String(init.body || '');
-    if (requestBody.includes('NANA_TEST_ABORT_ME')) {
+    if (requestBody.includes('NANA_TEST_ABORT_ME') && requestBody.includes('ROLE: Research and Evidence Specialist')) {
       return new Promise((resolve, reject) => {
         const signal = init.signal;
         const abort = () => {
