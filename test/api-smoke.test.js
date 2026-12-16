@@ -91,6 +91,7 @@ test('document task orchestrates and returns a valid Excel artifact', async () =
   assert.equal(data.artifact.format, 'xlsx');
   const bytes = Buffer.from(data.artifact.base64, 'base64');
   assert.equal(bytes.subarray(0, 2).toString(), 'PK'); assert.ok(bytes.length > 100);
+  assert.match(output, /\[MOCK_SPECIALIST_MAX_CONCURRENCY\]=3/, 'Base specialists should overlap instead of running sequentially');
 });
 
 test('configured workspace agent is selected and returned by the task orchestrator', async () => {
@@ -190,4 +191,22 @@ test('concurrent direct chat requests complete within the mocked-provider smoke 
   const bodies = await Promise.all(responses.map(response => response.json()));
   assert.ok(bodies.every(body => /Mock Gemini answer/.test(body.content?.[0]?.text || '')));
   assert.ok(elapsedMs < 10000, 'Mocked concurrent requests exceeded the 10-second smoke budget: ' + elapsedMs + 'ms');
+});
+
+
+test('client cancellation aborts the in-flight specialist provider request', async () => {
+  const controller = new AbortController();
+  const pending = request('/v1/agent/task', {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({ task: 'Research NANA_TEST_ABORT_ME and prepare a technical risk review.' }),
+    signal: controller.signal
+  });
+  await new Promise(resolve => setTimeout(resolve, 100));
+  controller.abort();
+  await assert.rejects(pending, error => error && error.name === 'AbortError');
+  for (let i = 0; i < 30 && !output.includes('[MOCK_UPSTREAM_ABORT_OBSERVED]'); i++) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.match(output, /\[MOCK_UPSTREAM_ABORT_OBSERVED\]/, 'Server did not propagate client cancellation to the provider request');
 });
