@@ -27,7 +27,8 @@ The server listens on `PORT` (default 3000). Use a local-only environment file t
 | `NANAAI_OWNER_PASSWORD` | Yes for owner login | Owner authentication password |
 | `NANAAI_SESSION_SECRET` | Yes for stable sessions | Long random session-signing secret |
 | `ALLOWED_ORIGIN` | Recommended | Exact trusted frontend origin |
-| `GEMINI_MODEL` | No | Model identifier; uses the code default when omitted |
+| `GEMINI_MODEL` | No | Chat model identifier; uses the code default when omitted |
+| `GEMINI_RESEARCH_MODEL` | No | Model supporting Google Search grounding; defaults to `GEMINI_MODEL` |
 | `TELEGRAM_BOT_TOKEN` | Optional | Telegram bot credential |
 | `TELEGRAM_WEBHOOK_SECRET` | Optional | Secret webhook path component |
 | `DATAMIND_BASE_URL` | Optional | Explicit DataMind service URL |
@@ -41,7 +42,7 @@ Never commit real values, paste credentials into issue reports, or place secrets
 - `GET /health/ai` — configured model-provider health
 - `POST /auth/login`, `GET /auth/me` — owner session
 - `POST /v1/messages` — streaming and non-streaming chat
-- `POST /v1/agent/task` — task planning, specialist orchestration, validation and deliverable synthesis
+- `POST /v1/agent/task` — task planning, specialist orchestration, optional Google Search-grounded research, validation and deliverable synthesis
 - `POST /v1/extensions/mcp/discover` — secure remote MCP tool discovery
 - `POST /v1/extensions/mcp/call` — remote MCP tool execution
 - `POST /v1/extensions/plugins/request` — owner-approved plugin API request
@@ -67,4 +68,4 @@ Built-in domain specialists are selected by task relevance. Simple conversationa
 
 `npm test` runs syntax checks, agent-registry and orchestration-policy tests, API smoke tests, cancellation checks, security validation and artifact-generation acceptance tests.
 
-Production latency, real provider quality, upstream integration health and deployment readiness must be verified against the actual configured environment. Passing mocked CI tests alone does not certify live services.
+Google Search grounding requires a configured Gemini model that supports the `google_search` tool. When the provider does not return grounding metadata, NanaAI marks the research as unavailable or unverified rather than inventing source links. Production latency, real provider quality, upstream integration health and deployment readiness must be verified against the actual configured environment. Passing mocked CI tests alone does not certify live services.
