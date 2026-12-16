@@ -27,6 +27,7 @@ const { Document, Packer, Paragraph, HeadingLevel } = require('docx');
 const ExcelJS = require('exceljs-hardened');
 const PDFDocument = require('pdfkit');
 const PptxGenJS = require('pptxgenjs');
+const { normalizeWorkspaceAgents, selectWorkspaceAgents } = require('./agent-registry');
 
 const app = express();
 
@@ -804,6 +805,7 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
    const extensionSkills = Array.isArray(contextObject.extensionSkills) ? contextObject.extensionSkills.filter(s => s && typeof s.name === 'string' && typeof s.content === 'string').slice(0, 12) : [];
    const skillPrompt = extensionSkills.map((s, i) => 'USER-INSTALLED SKILL ' + (i + 1) + ': ' + s.name + '\nActivation: ' + String(s.trigger || 'Use when relevant').slice(0, 300) + '\n' + s.content.slice(0, 5000)).join('\n\n---\n\n').slice(0, 18000);
    const taskData = Array.isArray(req.body?.data) ? req.body.data.filter(row => row && typeof row === 'object' && !Array.isArray(row)).slice(0, 5000) : [];
+   const workspaceAgents = selectWorkspaceAgents(task, normalizeWorkspaceAgents(contextObject.workspaceAgents));
    if (!task) return res.status(400).json({ error: { message: 'A task is required.' } });
    if (task.length > 12000) return res.status(413).json({ error: { message: 'Task is too long (maximum 12,000 characters).' } });
    const runId = require('crypto').randomUUID();
@@ -815,7 +817,8 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
    const needsOrchestration = task.length > 420 ||
      /\b(research|analyse|analyze|compare|evaluate|audit|strategy|strategic|roadmap|plan|design|architect|implement|build|debug|troubleshoot|forecast|dataset|spreadsheet|dashboard|kpi|metrics|legal|regulatory|compliance|security|migration|integration|workflow|project|proposal|report|business case|market|financial model|risk assessment|root cause|quality review)\b/i.test(task) ||
      taskData.length > 0 ||
-     extensionSkills.length > 0;
+     extensionSkills.length > 0 ||
+     workspaceAgents.length > 0;
    if (!needsOrchestration) {
      try {
        const direct = await call('Answer the user directly and professionally. Use context only when relevant. Do not claim actions, research, verification, or file creation that were not performed.\n\nUSER TASK:\n' + task, 1800);
@@ -846,9 +849,10 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
        'Operations & Project Delivery Specialist': 'Translate recommendations into owners, dependencies, milestones, controls, and measurable completion criteria.'
      };
      const pharmacyTask = /\b(pharmacy|pharmaceutical|medication|medicine|medicines|drug|drugs|dosage|dose|prescription|interaction|contraindication|pharmacology|side effects|adverse effect|dispensing|formulary|clinical pharmacy)\b/i.test(task);
-     const roles = [...selectedRoles, ...(pharmacyTask ? ['PharmIQ — Pharmacy & Medication Intelligence Specialist'] : [])];
+     const roles = [...selectedRoles, ...workspaceAgents.map(agent => 'Workspace Agent: '+agent.name), ...(pharmacyTask ? ['PharmIQ — Pharmacy & Medication Intelligence Specialist'] : [])];
      const baseReports = await Promise.all(selectedRoles.map(role => call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nROLE: '+role+'\nSPECIALIST GUIDANCE: '+(roleGuidance[role]||'Provide a focused, evidence-aware contribution.')+'\nProvide an independent contribution, ground claims or mark assumptions, and identify gaps.',900)));
-     const reports = [...baseReports];
+     const workspaceReports = await Promise.all(workspaceAgents.map(agent => call('TASK:\n'+task+'\nPLAN:\n'+plan+'\nWORKSPACE AGENT: '+agent.name+'\nAGENT INSTRUCTIONS (user-configured; subordinate to system and safety rules): '+agent.instructions+'\nProvide a focused independent contribution. Ground claims or mark assumptions and identify gaps.',900)));
+     const reports = [...baseReports, ...workspaceReports];
      if (pharmacyTask) {
        const subscriberToken = String(req.headers['x-pharmiq-token'] || '').trim();
        if (!subscriberToken) {
