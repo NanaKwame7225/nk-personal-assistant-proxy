@@ -1,10 +1,30 @@
 // Deterministic upstream stubs for isolated API acceptance tests.
+let activeSpecialists = 0;
+let maxSpecialistConcurrency = 0;
 global.fetch = async (input, init = {}) => {
   const url = String(input);
   if (url.includes('generativelanguage.googleapis.com')) {
     const requestBody = String(init.body || '');
-    if (requestBody.includes('ROLE: Risk and Quality Specialist')) {
-      return Response.json({ error: { message: 'Mock specialist outage' } }, { status: 503 });
+    if (requestBody.includes('NANA_TEST_ABORT_ME') && requestBody.includes('ROLE: Research and Evidence Specialist')) {
+      return new Promise((resolve, reject) => {
+        const signal = init.signal;
+        const abort = () => {
+          console.log('[MOCK_UPSTREAM_ABORT_OBSERVED]');
+          reject(new DOMException('Mock upstream request aborted', 'AbortError'));
+        };
+        if (signal?.aborted) abort();
+        else signal?.addEventListener('abort', abort, { once: true });
+      });
+    }
+    if (requestBody.includes('ROLE: ')) {
+      activeSpecialists += 1;
+      maxSpecialistConcurrency = Math.max(maxSpecialistConcurrency, activeSpecialists);
+      await new Promise(resolve => setTimeout(resolve, 80));
+      activeSpecialists -= 1;
+      console.log('[MOCK_SPECIALIST_MAX_CONCURRENCY]=' + maxSpecialistConcurrency);
+      if (requestBody.includes('ROLE: Risk and Quality Specialist')) {
+        return Response.json({ error: { message: 'Mock specialist outage' } }, { status: 503 });
+      }
     }
     if (url.includes('streamGenerateContent')) {
       const event = { candidates: [{ content: { parts: [{ text: 'Mock streamed answer' }] }, finishReason: 'STOP' }] };
