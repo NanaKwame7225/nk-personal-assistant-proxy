@@ -533,7 +533,7 @@ function taskDomainSpecialists(task) {
     { role: 'Cybersecurity & Privacy Specialist', pattern: /\b(cybersecurity|cyber security|penetration test|vulnerability|incident response|threat model|information security|data privacy)\b/i },
     { role: 'Operations & Project Delivery Specialist', pattern: /\b(operations|process|workflow|project management|logistics|supply chain|implementation plan|service delivery)\b/i }
   ];
-  return rules.filter(item => item.pattern.test(t)).slice(0, 3).map(item => item.role);
+  return rules.filter(item => item.pattern.test(t)).map(item => item.role);
 }
 function plainLines(text) {
   return String(text||'').replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean);
