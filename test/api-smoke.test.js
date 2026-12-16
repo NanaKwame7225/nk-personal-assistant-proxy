@@ -86,6 +86,8 @@ test('document task orchestrates and returns a valid Excel artifact', async () =
   const response = await request('/v1/agent/task', { method: 'POST', headers: auth(), body: JSON.stringify({ task: 'Create an Excel spreadsheet showing a simple project status table.' }) });
   assert.equal(response.status, 200); const data = await response.json();
   assert.ok(data.plan); assert.ok(data.validation); assert.ok(data.specialists.length >= 3);
+  assert.ok(data.specialists.some(item => String(item.report).includes('SPECIALIST UNAVAILABLE')), 'workflow should preserve an explicit unavailable-specialist report');
+  assert.match(data.final, /Mock Gemini answer/);
   assert.equal(data.artifact.format, 'xlsx');
   const bytes = Buffer.from(data.artifact.base64, 'base64');
   assert.equal(bytes.subarray(0, 2).toString(), 'PK'); assert.ok(bytes.length > 100);
