@@ -135,3 +135,42 @@ test('MCP gateway rejects local endpoints before connecting', async () => {
   assert.equal(response.status, 400); const data = await response.json();
   assert.match(data.error.message, /HTTPS|local|IP-literal/i);
 });
+
+
+test('security headers are present and untrusted browser origins are not granted CORS access', async () => {
+  const response = await request('/health', { headers: { Origin: 'https://untrusted.example' } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('x-frame-options'), 'DENY');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(response.headers.get('access-control-allow-origin'), null);
+});
+
+test('agent task endpoint validates missing and oversized task input before model work', async () => {
+  const missing = await request('/v1/agent/task', { method: 'POST', headers: auth(), body: JSON.stringify({ task: '   ' }) });
+  assert.equal(missing.status, 400);
+  assert.match((await missing.json()).error.message, /task is required/i);
+  const oversized = await request('/v1/agent/task', { method: 'POST', headers: auth(), body: JSON.stringify({ task: 'x'.repeat(12001) }) });
+  assert.equal(oversized.status, 413);
+  assert.match((await oversized.json()).error.message, /12,000 characters/i);
+});
+
+test('agent task endpoint remains protected even when task input is valid', async () => {
+  const response = await request('/v1/agent/task', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task: 'Prepare a professional project plan.' }) });
+  assert.equal(response.status, 401);
+});
+
+test('MCP gateway rejects credential-bearing and non-standard endpoint URLs before DNS or network access', async () => {
+  const invalidUrls = [
+    'https://user:password@example.com/mcp',
+    'https://example.com/mcp?api_key=should-not-be-here',
+    'https://example.com:8443/mcp',
+    'https://example.com/mcp#fragment',
+    'https://127.0.0.1/mcp',
+    'https://localhost/mcp'
+  ];
+  for (const url of invalidUrls) {
+    const response = await request('/v1/extensions/mcp/discover', { method: 'POST', headers: auth(), body: JSON.stringify({ url }) });
+    assert.equal(response.status, 400, 'Expected endpoint rejection for ' + url);
+  }
+});
