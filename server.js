@@ -24,7 +24,7 @@
 const express = require('express');
 const cors = require('cors');
 const { Document, Packer, Paragraph, HeadingLevel } = require('docx');
-const ExcelJS = require('exceljs');
+const ExcelJS = require('exceljs-hardened');
 const PDFDocument = require('pdfkit');
 const PptxGenJS = require('pptxgenjs');
 
