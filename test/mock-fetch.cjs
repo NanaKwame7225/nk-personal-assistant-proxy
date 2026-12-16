@@ -8,7 +8,9 @@ global.fetch = async (input, init = {}) => {
     }
     return Response.json({ candidates: [{ content: { parts: [{ text: 'Mock Gemini answer' }] }, finishReason: 'STOP' }] });
   }
-  if (url.includes('datamind-backend')) return Response.json({ result: { reply: 'Mock DataMind result' } });
-  if (url.includes('pharmiq-backend')) return Response.json({ ok: true, valid: true, reply: 'Mock PharmIQ result' });
+  if (url.includes('/api/auth/validate')) return Response.json({ valid: true, name: 'Test Subscriber', plan: 'test' });
+  if (url.includes('/api/ai/chat')) return Response.json({ reply: 'Mock PharmIQ result' });
+  if (url.includes('datamind-backend')) return Response.json({ reply: 'Mock DataMind result' });
+  if (url.includes('pharmiq-backend')) return Response.json({ ok: true });
   return Response.json({ ok: true, mocked: true });
 };
