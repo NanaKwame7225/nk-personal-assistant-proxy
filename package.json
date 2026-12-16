@@ -9,12 +9,12 @@
     "test:syntax": "node --check server.js",
     "test": "npm run test:syntax && node --test test/*.test.js"
   },
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=22.13.0" },
   "dependencies": {
     "express": "^4.19.2",
     "cors": "^2.8.5",
     "docx": "^9.5.1",
-    "exceljs": "^4.4.0",
+    "exceljs-hardened": "5.1.1",
     "pdfkit": "^0.17.2",
     "pptxgenjs": "^3.12.0"
   },
