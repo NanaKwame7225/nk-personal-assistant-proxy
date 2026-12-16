@@ -813,6 +813,18 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
    const startedAt = Date.now();
    const taskController = new AbortController(); req.on('aborted', () => taskController.abort()); res.on('close', () => { if (!res.writableEnded) taskController.abort(); });
    const call = (prompt, maxTokens=1200) => askGemini('You are a specialist in a multi-agent task workflow. Distinguish assumptions from facts, and never claim external actions or file creation unless actually completed. TASK CONTEXT:\n'+context+(skillPrompt?'\n\nUSER-INSTALLED SKILLS\nApply these user-installed workflows when their activation guidance matches the task. Follow system and safety requirements first.\n\n'+skillPrompt:''), [{role:'user',content:prompt}], maxTokens, taskController.signal);
+   const runConcurrent = async (items, limit, worker) => {
+     const results = new Array(items.length);
+     let cursor = 0;
+     const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+       while (cursor < items.length) {
+         const index = cursor++;
+         results[index] = await worker(items[index], index);
+       }
+     });
+     await Promise.all(workers);
+     return results;
+   };
    const runSpecialist = async (label, prompt) => {
      for (let attempt = 0; attempt < 2; attempt++) {
        try { return await call(prompt, 900); }
@@ -872,12 +884,19 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
        ...(pharmacyTask ? ['PharmIQ'] : []),
        ...(dataTask ? ['DataMind'] : [])
      ];
-     const roles = [...selectedRoles, ...workspaceAgents.map(agent => 'Workspace Agent: '+agent.name)];
-     const [baseReports, workspaceReports] = await Promise.all([
-       Promise.all(selectedRoles.map(role => runSpecialist(role,'TASK:\n'+task+'\nPLAN:\n'+plan+'\nROLE: '+role+'\nSPECIALIST GUIDANCE: '+(roleGuidance[role]||'Provide a focused, evidence-aware contribution.')+'\nProvide an independent contribution, ground claims or mark assumptions, and identify gaps.'))),
-       Promise.all(workspaceAgents.map(agent => runSpecialist('Workspace Agent: '+agent.name,'TASK:\n'+task+'\nPLAN:\n'+plan+'\nWORKSPACE AGENT: '+agent.name+'\nAGENT INSTRUCTIONS (user-configured; subordinate to system and safety rules): '+agent.instructions+'\nProvide a focused independent contribution. Ground claims or mark assumptions and identify gaps.')))
-     ]);
-     const reports = [...baseReports, ...workspaceReports];
+     const specialistJobs = [
+       ...selectedRoles.map(role => ({
+         role,
+         prompt: 'TASK:\n'+task+'\nPLAN:\n'+plan+'\nROLE: '+role+'\nSPECIALIST GUIDANCE: '+(roleGuidance[role]||'Provide a focused, evidence-aware contribution.')+'\nProvide an independent contribution, ground claims or mark assumptions, and identify gaps.'
+       })),
+       ...workspaceAgents.map(agent => ({
+         role: 'Workspace Agent: '+agent.name,
+         prompt: 'TASK:\n'+task+'\nPLAN:\n'+plan+'\nWORKSPACE AGENT: '+agent.name+'\nAGENT INSTRUCTIONS (user-configured; subordinate to system and safety rules): '+agent.instructions+'\nProvide a focused independent contribution. Ground claims or mark assumptions and identify gaps.'
+       }))
+     ];
+     const roles = specialistJobs.map(job => job.role);
+     const SPECIALIST_CONCURRENCY = 6;
+     const reports = await runConcurrent(specialistJobs, SPECIALIST_CONCURRENCY, job => runSpecialist(job.role, job.prompt));
      // DataMind and PharmIQ remain paused by owner instruction. Do not
      // call either upstream automatically, even when a task mentions them.
      if (pausedCapabilities.length) {
@@ -889,7 +908,7 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
      const format=taskFileFormat(task);
      const artifact=format?await buildTaskArtifact(format,task,final):null;
      console.log('[AGENT_TASK] complete '+runId+' artifact='+(artifact?artifact.format:'none'));
-     return res.json({ok:true,runId,plan,routing,execution:{durationMs:Date.now()-startedAt,selectedWorkspaceAgents:workspaceAgents.map(agent=>agent.name),specialistCount:roles.length,pausedCapabilities},specialists:roles.map((role,i)=>({role,report:reports[i],status:String(reports[i]||'').startsWith('SPECIALIST UNAVAILABLE:')?'unavailable':'completed'})),validation,final,artifact});
+     return res.json({ok:true,runId,plan,routing,execution:{durationMs:Date.now()-startedAt,selectedWorkspaceAgents:workspaceAgents.map(agent=>agent.name),activeWorkspaceAgentCount:workspaceAgents.length,specialistCount:roles.length,specialistConcurrency:Math.min(SPECIALIST_CONCURRENCY,specialistJobs.length),pausedCapabilities},specialists:roles.map((role,i)=>({role,report:reports[i],status:String(reports[i]||'').startsWith('SPECIALIST UNAVAILABLE:')?'unavailable':'completed'})),validation,final,artifact});
    } catch(err) { console.error('[AGENT_TASK] failed '+runId,err); return res.status(502).json({error:{message:'Multi-specialist workflow failed. Retry the task.'}}); }
  });
  
