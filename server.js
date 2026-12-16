@@ -40,15 +40,17 @@ let artifactSelfTest = { status: 'pending', checkedAt: null, formats: {} };
 
 // Trust Render's nearest edge proxy so per-client limits use the real client IP.
 app.set('trust proxy', 1);
-const NANAAI_RATE_LIMITS = new Map();
 function rateLimit({ windowMs = 60_000, max = 30 } = {}) {
+  // Keep counters scoped to this limiter. A single global IP bucket caused
+  // requests to unrelated endpoints to consume one another's rate limits.
+  const counters = new Map();
   return (req, res, next) => {
     const now = Date.now();
     const key = req.ip || req.socket.remoteAddress || 'unknown';
-    let entry = NANAAI_RATE_LIMITS.get(key);
+    let entry = counters.get(key);
     if (!entry || now - entry.startedAt >= windowMs) {
       entry = { startedAt: now, count: 0 };
-      NANAAI_RATE_LIMITS.set(key, entry);
+      counters.set(key, entry);
     }
     entry.count += 1;
     res.setHeader('RateLimit-Limit', String(max));
@@ -58,9 +60,9 @@ function rateLimit({ windowMs = 60_000, max = 30 } = {}) {
       res.setHeader('Retry-After', String(Math.max(1, Math.ceil((entry.startedAt + windowMs - now) / 1000))));
       return res.status(429).json({ error: { message: 'Too many requests. Please wait a moment and try again.' } });
     }
-    if (NANAAI_RATE_LIMITS.size > 5000) {
-      for (const [ip, value] of NANAAI_RATE_LIMITS) {
-        if (now - value.startedAt >= windowMs) NANAAI_RATE_LIMITS.delete(ip);
+    if (counters.size > 5000) {
+      for (const [ip, value] of counters) {
+        if (now - value.startedAt >= windowMs) counters.delete(ip);
       }
     }
     next();
