@@ -17,6 +17,9 @@ global.fetch = async (input, init = {}) => {
         }]
       });
     }
+    if (requestBody.includes('"google_search"') && requestBody.includes('NANA_TEST_NO_GROUNDING')) {
+      return Response.json({ candidates: [{ content: { parts: [{ text: 'Research response without source metadata.' }] } }] });
+    }
     if (requestBody.includes('"google_search"')) {
       return Response.json({
         candidates: [{
