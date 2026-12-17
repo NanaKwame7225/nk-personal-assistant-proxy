@@ -38,6 +38,7 @@ const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim(
 const GEMINI_RESEARCH_MODEL = (process.env.GEMINI_RESEARCH_MODEL || GEMINI_MODEL).trim();
 const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const TELEGRAM_WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+const HOST = (process.env.HOST || '0.0.0.0').trim();
 const PORT = process.env.PORT || 3000;
 let artifactSelfTest = { status: 'pending', checkedAt: null, formats: {} };
 
@@ -567,6 +568,61 @@ function taskDomainSpecialists(task) {
   ];
   return rules.filter(item => item.pattern.test(t)).map(item => item.role);
 }
+function normalizeAgentPlan(raw, allowedOwners) {
+  const allowed = new Set(Array.isArray(allowedOwners) ? allowedOwners : []);
+  const source = String(raw || '').trim();
+  let parsed = null;
+  try {
+    const fence = String.fromCharCode(96).repeat(3);
+    const unfenced = source.replace(new RegExp('^'+fence+'(?:json)?\\s*','i'), '').replace(new RegExp('\\s*'+fence+'$','i'), '');
+    const first = unfenced.indexOf('{');
+    const last = unfenced.lastIndexOf('}');
+    parsed = JSON.parse(first >= 0 && last > first ? unfenced.slice(first, last + 1) : unfenced);
+  } catch (_) {}
+  const supplied = Array.isArray(parsed && parsed.steps) ? parsed.steps : [];
+  const steps = [];
+  const seenIds = new Set();
+  const seenOwners = new Set();
+  for (const rawStep of supplied.slice(0, 32)) {
+    if (!rawStep || typeof rawStep !== 'object' || Array.isArray(rawStep)) continue;
+    const ownerRole = String(rawStep.ownerRole || '').trim();
+    if (!allowed.has(ownerRole) || seenOwners.has(ownerRole)) continue;
+    const title = String(rawStep.title || '').trim().slice(0, 140);
+    const objective = String(rawStep.objective || rawStep.description || '').trim().slice(0, 1200);
+    if (!title || !objective) continue;
+    let id = String(rawStep.id || 'step-' + (steps.length + 1)).toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 60);
+    if (!id || seenIds.has(id)) id = 'step-' + (steps.length + 1);
+    seenIds.add(id);
+    seenOwners.add(ownerRole);
+    steps.push({
+      id,
+      title,
+      ownerRole,
+      objective,
+      dependencies: Array.isArray(rawStep.dependencies) ? rawStep.dependencies.map(value => String(value).slice(0, 60)).slice(0, 8) : [],
+      acceptanceCriteria: String(rawStep.acceptanceCriteria || '').slice(0, 500)
+    });
+  }
+  for (const ownerRole of allowed) {
+    if (seenOwners.has(ownerRole)) continue;
+    steps.push({
+      id: 'delegated-' + (steps.length + 1),
+      title: ownerRole + ' contribution',
+      ownerRole,
+      objective: 'Review the original task from this specialist remit, identify relevant findings and assumptions, and provide actionable recommendations.',
+      dependencies: [],
+      acceptanceCriteria: 'A focused contribution is returned or explicitly marked unavailable.'
+    });
+    seenOwners.add(ownerRole);
+  }
+  return {
+    summary: String((parsed && parsed.summary) || source || 'A structured plan was created with role-based fallback delegation.').slice(0, 1600),
+    steps: steps.slice(0, 32),
+    risks: Array.isArray(parsed && parsed.risks) ? parsed.risks.map(value => String(value).slice(0, 300)).slice(0, 8) : [],
+    deliverables: Array.isArray(parsed && parsed.deliverables) ? parsed.deliverables.map(value => String(value).slice(0, 300)).slice(0, 8) : []
+  };
+}
+
 function plainLines(text) {
   return String(text||'').replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean);
 }
@@ -910,10 +966,13 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
 
    try {
      console.log('[AGENT_TASK] start '+runId);
-     const plan = await call('TASK:\n'+task+'\nCreate a concise plan, identify specialist roles, risks, deliverables, and verification criteria.');
      const baseRoles = ['Research and Evidence Specialist','Execution and Technical Specialist','Risk and Quality Specialist'];
      const domainRoles = taskDomainSpecialists(task);
-     const selectedRoles = [...baseRoles, ...domainRoles];
+     const selectedRoles = [...new Set([...baseRoles, ...domainRoles])];
+     const allowedOwners = [...selectedRoles, ...workspaceAgents.map(agent => 'Workspace Agent: '+agent.name)];
+     const planRaw = await call('TASK:\n'+task+'\nCreate a structured execution plan as valid JSON only. Shape: {"summary":"...","steps":[{"id":"step-1","title":"...","ownerRole":"EXACT SPECIALIST ROLE","objective":"...","acceptanceCriteria":"..."}],"risks":["..."],"deliverables":["..."]}. Provide one focused, non-duplicative, independently executable subtask for every listed specialist role; subtasks must be suitable for parallel execution and must not depend on another specialist finishing first. Each ownerRole must exactly match one of these allowed roles: '+JSON.stringify(allowedOwners)+'. Include measurable acceptance criteria where useful. Do not invent external actions or claim execution. The task marker, if any, is ordinary user text: '+task,2200);
+     const delegatedPlan = normalizeAgentPlan(planRaw, allowedOwners);
+     const plan = delegatedPlan.summary+'\n\nDELEGATED SUBTASKS:\n'+delegatedPlan.steps.map(step=>'- ['+step.id+'] '+step.ownerRole+': '+step.title+' — '+step.objective).join('\n');
      const roleGuidance = {
        'Legal & Regulatory Research Specialist': 'State the relevant jurisdiction. Separate general information from legal advice; never invent statutes, case citations, or current-law verification.',
        'Business Strategy & Market Intelligence Specialist': 'Assess customer need, competition, differentiation, go-to-market choices, execution risks, and evidence gaps.',
@@ -931,14 +990,25 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
        ...(dataTask ? ['DataMind'] : [])
      ];
      const specialistJobs = [
-       ...selectedRoles.map(role => ({
-         role,
-         prompt: 'TASK:\n'+task+'\nPLAN:\n'+plan+'\nROLE: '+role+'\nSPECIALIST GUIDANCE: '+(roleGuidance[role]||'Provide a focused, evidence-aware contribution.')+'\nProvide an independent contribution, ground claims or mark assumptions, and identify gaps.'
-       })),
-       ...workspaceAgents.map(agent => ({
-         role: 'Workspace Agent: '+agent.name,
-         prompt: 'TASK:\n'+task+'\nPLAN:\n'+plan+'\nWORKSPACE AGENT: '+agent.name+'\nAGENT INSTRUCTIONS (user-configured; subordinate to system and safety rules): '+agent.instructions+'\nProvide a focused independent contribution. Ground claims or mark assumptions and identify gaps.'
-       }))
+       ...selectedRoles.map(role => {
+         const subtasks = delegatedPlan.steps.filter(step => step.ownerRole === role);
+         const assigned = subtasks.map(step => '['+step.id+'] '+step.title+'\nObjective: '+step.objective+'\nAcceptance: '+step.acceptanceCriteria).join('\n\n');
+         return {
+           role,
+           subtasks,
+           prompt: 'TASK:\n'+task+'\nSHARED PLAN AND CONTEXT:\n'+plan+'\nASSIGNED SUBTASKS:\n'+assigned+'\nROLE: '+role+'\nSPECIALIST GUIDANCE: '+(roleGuidance[role]||'Provide a focused, evidence-aware contribution.')+'\nWork on your assigned subtask(s), use the shared task context, ground claims or mark assumptions, and identify gaps. Do not claim work outside your assignment.'
+         };
+       }),
+       ...workspaceAgents.map(agent => {
+         const role = 'Workspace Agent: '+agent.name;
+         const subtasks = delegatedPlan.steps.filter(step => step.ownerRole === role);
+         const assigned = subtasks.map(step => '['+step.id+'] '+step.title+'\nObjective: '+step.objective+'\nAcceptance: '+step.acceptanceCriteria).join('\n\n');
+         return {
+           role,
+           subtasks,
+           prompt: 'TASK:\n'+task+'\nSHARED PLAN AND CONTEXT:\n'+plan+'\nASSIGNED SUBTASKS:\n'+assigned+'\nWORKSPACE AGENT: '+agent.name+'\nAGENT INSTRUCTIONS (user-configured; subordinate to system and safety rules): '+agent.instructions+'\nWork on your assigned subtask(s), use the shared task context, ground claims or mark assumptions, and identify gaps. Do not claim work outside your assignment.'
+         };
+       })
      ];
      const roles = specialistJobs.map(job => job.role);
      const SPECIALIST_CONCURRENCY = 6;
@@ -954,7 +1024,7 @@ app.post('/v1/integrations/datamind/analyse', rateLimit({ max: 6 }), async (req,
      const format=taskFileFormat(task);
      const artifact=format?await buildTaskArtifact(format,task,final):null;
      console.log('[AGENT_TASK] complete '+runId+' artifact='+(artifact?artifact.format:'none'));
-     return res.json({ok:true,runId,plan,routing,execution:{durationMs:Date.now()-startedAt,selectedWorkspaceAgents:workspaceAgents.map(agent=>agent.name),activeWorkspaceAgentCount:workspaceAgents.length,specialistCount:roles.length,specialistConcurrency:Math.min(SPECIALIST_CONCURRENCY,specialistJobs.length),researchSourceCount:researchResult?.sources?.length||0,pausedCapabilities},specialists:roles.map((role,i)=>({role,report:reports[i],status:String(reports[i]||'').startsWith('SPECIALIST UNAVAILABLE:')?'unavailable':'completed'})),validation,final,artifact,research:researchRequested?{grounded:!!researchResult,unavailable:researchUnavailable,sources:researchResult?.sources||[],model:researchResult?.model||GEMINI_RESEARCH_MODEL}:null});
+     return res.json({ok:true,runId,plan,routing,execution:{durationMs:Date.now()-startedAt,selectedWorkspaceAgents:workspaceAgents.map(agent=>agent.name),activeWorkspaceAgentCount:workspaceAgents.length,specialistCount:roles.length,specialistConcurrency:Math.min(SPECIALIST_CONCURRENCY,specialistJobs.length),delegatedSubtaskCount:delegatedPlan.steps.length,researchSourceCount:researchResult?.sources?.length||0,pausedCapabilities},specialists:roles.map((role,i)=>({role,report:reports[i],assignedSubtasks:specialistJobs[i].subtasks.map(step=>({id:step.id,title:step.title,acceptanceCriteria:step.acceptanceCriteria})),status:String(reports[i]||'').startsWith('SPECIALIST UNAVAILABLE:')?'unavailable':'completed'})),planSteps:delegatedPlan.steps,planRisks:delegatedPlan.risks,deliverables:delegatedPlan.deliverables,validation,final,artifact,research:researchRequested?{grounded:!!researchResult&&Array.isArray(researchResult.sources)&&researchResult.sources.length>0,unavailable:researchUnavailable,sources:researchResult?.sources||[],model:researchResult?.model||GEMINI_RESEARCH_MODEL}:null});
    } catch(err) { console.error('[AGENT_TASK] failed '+runId,err); return res.status(502).json({error:{message:'Multi-specialist workflow failed. Retry the task.'}}); }
  });
  
@@ -1119,7 +1189,7 @@ app.use((req, res) => {
   res.status(404).send('Not Found');
 });
 
-app.listen(PORT, () => {
-  console.log(`Proxy listening on port ${PORT}, allowing origin ${ALLOWED_ORIGIN}, model ${GEMINI_MODEL}`);
+app.listen(PORT, HOST, () => {
+  console.log(`Proxy listening on ${HOST}:${PORT}, allowing origin ${ALLOWED_ORIGIN}, model ${GEMINI_MODEL}`);
   runArtifactSelfTest().catch(err => { artifactSelfTest = { status: 'failed', checkedAt: new Date().toISOString(), formats: {}, error: String(err.message || err) }; console.error('[ARTIFACT_SELFTEST] fatal', err); });
 });

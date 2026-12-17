@@ -17,7 +17,7 @@ npm test
 npm start
 ```
 
-The server listens on `PORT` (default 3000). Use a local-only environment file that is not committed to Git.
+The server listens on `HOST:PORT` (`HOST` defaults to `0.0.0.0`; `PORT` defaults to 3000). Set `HOST=127.0.0.1` for local-only development and tests. Use a local-only environment file that is not committed to Git.
 
 ## Environment configuration
 
@@ -27,6 +27,7 @@ The server listens on `PORT` (default 3000). Use a local-only environment file t
 | `NANAAI_OWNER_PASSWORD` | Yes for owner login | Owner authentication password |
 | `NANAAI_SESSION_SECRET` | Yes for stable sessions | Long random session-signing secret |
 | `ALLOWED_ORIGIN` | Recommended | Exact trusted frontend origin |
+| `HOST` | No | Bind address; defaults to `0.0.0.0`, use `127.0.0.1` for local-only runs |
 | `GEMINI_MODEL` | No | Chat model identifier; uses the code default when omitted |
 | `GEMINI_RESEARCH_MODEL` | No | Model supporting Google Search grounding; defaults to `GEMINI_MODEL` |
 | `TELEGRAM_BOT_TOKEN` | Optional | Telegram bot credential |
@@ -50,7 +51,7 @@ Never commit real values, paste credentials into issue reports, or place secrets
 
 ## Agent workforce
 
-The runtime accepts up to 16 enabled workspace-agent definitions per task context. Each definition must include a unique ID, name, instructions and at least one trigger keyword. Whole-phrase matching ranks relevant agents; all matching agents within the configured capacity are selected and run concurrently. The frontend provisions eight core department agents by default and supports up to eight additional custom agents.
+The runtime accepts up to 16 enabled workspace-agent definitions per task context. Each definition must include a unique ID, name, instructions and at least one trigger keyword. Whole-phrase matching ranks relevant agents; all matching agents within the configured capacity are selected and run concurrently. The frontend provisions eight core department agents by default and supports up to eight additional custom agents. For complex tasks, the runtime requests a structured JSON delegation plan, validates each owner against the selected specialist roster, assigns one independently executable subtask to every selected specialist, and supplies the shared task context. Missing or invalid assignments receive a safe role-specific fallback. Specialist work runs with a six-call concurrency ceiling; responses include delegated steps, assigned work, acceptance criteria and per-agent completion status.
 
 Built-in domain specialists are selected by task relevance. Simple conversational prompts continue to use the direct-response path to avoid unnecessary model calls. Failed specialist contributions are reported as unavailable rather than represented as successful.
 
