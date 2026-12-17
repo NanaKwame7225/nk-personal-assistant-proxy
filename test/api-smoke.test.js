@@ -196,6 +196,77 @@ test('all eight enabled department agents contribute to a company-wide orchestra
   assert.equal(data.specialists.filter(item => item.role.startsWith('Workspace Agent: ')).every(item => ['completed', 'unavailable'].includes(item.status)), true);
 });
 
+test('orchestration benchmark measures eight-agent selection accuracy, delegation and bounded latency', async () => {
+  if (!token) {
+    const login = await request('/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'nanaai-test-password' })
+    });
+    assert.equal(login.status, 200);
+    token = (await login.json()).token;
+  }
+  const departmentNames = [
+    'Finance & Accounting',
+    'HR & People Operations',
+    'Operations',
+    'Academics & Learning Design',
+    'Project Management',
+    'Research & Strategy',
+    'Risk & Compliance',
+    'Customer Experience'
+  ];
+  const workspaceAgents = departmentNames.map((name, index) => ({
+    id: 'benchmark-agent-' + index,
+    name,
+    instructions: 'Provide one independent, evidence-aware contribution for the enterprise plan.',
+    keywords: ['orchestration benchmark', 'enterprise plan'],
+    enabled: true
+  }));
+  const samples = [];
+  for (let run = 0; run < 5; run++) {
+    const response = await request('/v1/agent/task', {
+      method: 'POST',
+      headers: auth(),
+      body: JSON.stringify({
+        task: 'Run the orchestration benchmark for an enterprise plan.',
+        context: { workspaceAgents }
+      })
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    const selected = data.execution?.selectedWorkspaceAgents || [];
+    const delegated = (data.specialists || []).filter(item => item.role.startsWith('Workspace Agent: '));
+    assert.deepEqual(selected, departmentNames);
+    assert.equal(delegated.length, 8);
+    const missingAssignments = delegated.filter(item => !Array.isArray(item.assignedSubtasks) || item.assignedSubtasks.length === 0);
+    assert.equal(missingAssignments.length, 0,
+      'Every selected workspace agent must receive an independently executable subtask. Missing: ' + JSON.stringify(missingAssignments));
+    const subtaskIds = delegated.flatMap(item => item.assignedSubtasks.map(subtask => subtask.id));
+    assert.equal(new Set(subtaskIds).size, subtaskIds.length, 'Delegated subtask IDs must be unique.');
+    assert.equal(data.execution.specialistConcurrency, 6);
+    assert.equal(data.execution.delegatedSubtaskCount, data.specialists.length);
+    assert.ok(data.execution.durationMs >= 0 && data.execution.durationMs < 3000,
+      'Mocked orchestration run exceeded the 3-second acceptance budget: ' + data.execution.durationMs + 'ms');
+    samples.push(Number(data.execution.durationMs));
+  }
+  const sorted = [...samples].sort((a, b) => a - b);
+  const p50 = sorted[Math.floor((sorted.length - 1) * 0.50)];
+  const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
+  assert.match(output, /\[MOCK_SPECIALIST_MAX_CONCURRENCY\]=6/,
+    'The measured specialist fan-out must reach, but not exceed, the configured six-call concurrency.');
+  console.log('[ORCHESTRATION_BENCHMARK] ' + JSON.stringify({
+    provider: 'deterministic mock provider',
+    runs: samples.length,
+    selectedAgentsPerRun: 8,
+    assignmentCoverage: '40/40',
+    uniqueSubtaskIds: true,
+    maxSpecialistConcurrency: 6,
+    p50Ms: p50,
+    p95Ms: p95
+  }));
+});
+
 test('DataMind connector route returns its upstream result', async () => {
   const response = await request('/v1/integrations/datamind/chat', { method: 'POST', headers: auth(), body: JSON.stringify({ message: 'Summarise this dataset', data: [{ value: 4 }] }) });
   assert.equal(response.status, 200); const data = await response.json();

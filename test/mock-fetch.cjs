@@ -39,7 +39,7 @@ global.fetch = async (input, init = {}) => {
         else signal?.addEventListener('abort', abort, { once: true });
       });
     }
-    if (requestBody.includes('ROLE: ')) {
+    if (requestBody.includes('ROLE: ') || requestBody.includes('WORKSPACE AGENT: ')) {
       activeSpecialists += 1;
       maxSpecialistConcurrency = Math.max(maxSpecialistConcurrency, activeSpecialists);
       await new Promise(resolve => setTimeout(resolve, 80));
