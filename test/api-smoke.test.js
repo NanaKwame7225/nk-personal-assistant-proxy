@@ -23,7 +23,7 @@ const auth = () => ({ Authorization: 'Bearer ' + token, 'Content-Type': 'applica
 before(async () => {
   child = spawn(process.execPath, ['--require', path.join(root, 'test/mock-fetch.cjs'), 'server.js'], {
     cwd: root,
-    env: { ...process.env, PORT: String(port), GEMINI_API_KEY: 'nanaai-test-key',
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), GEMINI_API_KEY: 'nanaai-test-key',
       NANAAI_OWNER_PASSWORD: 'nanaai-test-password',
       NANAAI_SESSION_SECRET: 'nanaai-test-session-secret-that-is-long-enough',
       ALLOWED_ORIGIN: 'http://localhost' },

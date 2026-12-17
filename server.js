@@ -38,6 +38,7 @@ const GEMINI_MODEL = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim(
 const GEMINI_RESEARCH_MODEL = (process.env.GEMINI_RESEARCH_MODEL || GEMINI_MODEL).trim();
 const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const TELEGRAM_WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+const HOST = (process.env.HOST || '0.0.0.0').trim();
 const PORT = process.env.PORT || 3000;
 let artifactSelfTest = { status: 'pending', checkedAt: null, formats: {} };
 
@@ -1188,7 +1189,7 @@ app.use((req, res) => {
   res.status(404).send('Not Found');
 });
 
-app.listen(PORT, () => {
-  console.log(`Proxy listening on port ${PORT}, allowing origin ${ALLOWED_ORIGIN}, model ${GEMINI_MODEL}`);
+app.listen(PORT, HOST, () => {
+  console.log(`Proxy listening on ${HOST}:${PORT}, allowing origin ${ALLOWED_ORIGIN}, model ${GEMINI_MODEL}`);
   runArtifactSelfTest().catch(err => { artifactSelfTest = { status: 'failed', checkedAt: new Date().toISOString(), formats: {}, error: String(err.message || err) }; console.error('[ARTIFACT_SELFTEST] fatal', err); });
 });

@@ -17,7 +17,7 @@ npm test
 npm start
 ```
 
-The server listens on `PORT` (default 3000). Use a local-only environment file that is not committed to Git.
+The server listens on `HOST:PORT` (`HOST` defaults to `0.0.0.0`; `PORT` defaults to 3000). Set `HOST=127.0.0.1` for local-only development and tests. Use a local-only environment file that is not committed to Git.
 
 ## Environment configuration
 
@@ -27,6 +27,7 @@ The server listens on `PORT` (default 3000). Use a local-only environment file t
 | `NANAAI_OWNER_PASSWORD` | Yes for owner login | Owner authentication password |
 | `NANAAI_SESSION_SECRET` | Yes for stable sessions | Long random session-signing secret |
 | `ALLOWED_ORIGIN` | Recommended | Exact trusted frontend origin |
+| `HOST` | No | Bind address; defaults to `0.0.0.0`, use `127.0.0.1` for local-only runs |
 | `GEMINI_MODEL` | No | Chat model identifier; uses the code default when omitted |
 | `GEMINI_RESEARCH_MODEL` | No | Model supporting Google Search grounding; defaults to `GEMINI_MODEL` |
 | `TELEGRAM_BOT_TOKEN` | Optional | Telegram bot credential |
